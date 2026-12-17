@@ -30,6 +30,16 @@ dependencies = [
     # owner's approval 2026-12-17). Installed everywhere so the encryption is
     # tested on Windows too; the Windows app never imports it. No network use.
     "cryptography==51.0.1",
+    # macOS only (owner's approval 2026-12-17): Python bindings to AppKit,
+    # Quartz and ApplicationServices, used lazily by smartclip/mac/ for the
+    # pasteboard, the frontmost app, key events and the Accessibility check.
+    # No network use. CoreText and core are required by the others; pinned
+    # here so every install gets the same versions. Not installed on Windows.
+    "pyobjc-core==13.1; sys_platform == 'darwin'",
+    "pyobjc-framework-Cocoa==13.1; sys_platform == 'darwin'",
+    "pyobjc-framework-Quartz==13.1; sys_platform == 'darwin'",
+    "pyobjc-framework-CoreText==13.1; sys_platform == 'darwin'",
+    "pyobjc-framework-ApplicationServices==13.1; sys_platform == 'darwin'",
 ]
 
 [project.optional-dependencies]
