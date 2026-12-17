@@ -34,6 +34,14 @@ class PasteboardBackend(Protocol):
     def data_for_type(self, type_name: str) -> bytes | None: ...
 
 
+class PasteboardWriteBackend(PasteboardBackend, Protocol):
+    """The extra calls copy-back needs."""
+
+    def clear_contents(self) -> None: ...
+    def set_string(self, text: str) -> None: ...
+    def set_data(self, type_name: str, data: bytes) -> None: ...
+
+
 class NSPasteboardBackend:
     """The real pasteboard through pyobjc. Untested: it needs a Mac."""
 
@@ -55,6 +63,17 @@ class NSPasteboardBackend:
     def data_for_type(self, type_name: str) -> bytes | None:
         data = self._board.dataForType_(type_name)
         return bytes(data) if data is not None else None
+
+    # Writing. Whether a marker type added with setData after clearContents
+    # stays on the pasteboard must be checked on a Mac.
+    def clear_contents(self) -> None:
+        self._board.clearContents()
+
+    def set_string(self, text: str) -> None:
+        self._board.setString_forType_(text, STRING_TYPE)
+
+    def set_data(self, type_name: str, data: bytes) -> None:
+        self._board.setData_forType_(data, type_name)
 
 
 class MacClipboard:
@@ -122,9 +141,16 @@ class PasteboardPoller:
     the clipboard when the app started is not captured, as on Windows.
     """
 
-    def __init__(self, clipboard: MacClipboard, on_change: Callable[[int], None]) -> None:
+    def __init__(
+        self,
+        clipboard: MacClipboard,
+        on_change: Callable[[int], None],
+        is_own_change: Callable[[int], bool] | None = None,
+    ) -> None:
         self._clipboard = clipboard
         self._on_change = on_change
+        # Changes this app made itself (copy-back) are not reported.
+        self._is_own_change = is_own_change or (lambda _count: False)
         self._last: int | None = None
 
     def poll_once(self) -> bool:
@@ -136,5 +162,7 @@ class PasteboardPoller:
         if count == self._last:
             return False
         self._last = count
+        if self._is_own_change(count):
+            return False
         self._on_change(count)
         return True

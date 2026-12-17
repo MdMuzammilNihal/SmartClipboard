@@ -155,3 +155,168 @@ def test_mac_data_dir(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(config, "IS_MACOS", True)
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     assert config.app_data_dir() == tmp_path / "Library" / "Application Support" / "SmartClipboard"
+
+
+# --- own-write detection and copy-back on macOS -----------------------------
+
+from smartclip import platform_services  # noqa: E402
+from smartclip.copyback import ClearOutcome, CopyBack  # noqa: E402
+from smartclip.mac.copyback import (  # noqa: E402
+    OPT_OUT_TYPE_DATA,
+    OPT_OUT_TYPE_NAMES,
+    make_copy_back,
+)
+
+
+class FakeWritableBackend(FakeBackend):
+    """A pasteboard where each clear or write may move the change count."""
+
+    def __init__(self, step_on_write: int = 1):
+        super().__init__(text="", types=[], count=10)
+        self.step = step_on_write
+
+    def clear_contents(self):
+        self.type_names = []
+        self.text = ""
+        self.data = {}
+        self.count += self.step
+
+    def set_string(self, text):
+        self.text = text
+        self.type_names.append(pasteboard.STRING_TYPE)
+
+    def set_data(self, type_name, data):
+        self.type_names.append(type_name)
+        self.data[type_name] = data
+
+    def other_app_copies(self, text):
+        self.clear_contents()
+        self.set_string(text)
+
+
+def test_sensitive_copy_back_writes_text_and_markers() -> None:
+    backend = FakeWritableBackend()
+    copy_back, _writer = make_copy_back(backend)
+    assert copy_back.write(window=1, text="fake secret", sensitive=True)
+    assert backend.text == "fake secret"
+    for name in OPT_OUT_TYPE_NAMES:
+        assert backend.data[name] == OPT_OUT_TYPE_DATA
+    assert copy_back.clear_pending
+
+
+def test_plain_copy_back_has_no_markers() -> None:
+    backend = FakeWritableBackend()
+    copy_back, _writer = make_copy_back(backend)
+    copy_back.write(window=1, text="fake note", sensitive=False)
+    assert not backend.data
+    assert not copy_back.clear_pending
+
+
+def test_clear_runs_only_while_the_copy_is_still_ours() -> None:
+    backend = FakeWritableBackend()
+    copy_back, _writer = make_copy_back(backend)
+    copy_back.write(1, "fake secret", sensitive=True)
+    assert copy_back.clear_if_ours(1) == ClearOutcome.CLEARED
+    assert backend.text == ""
+
+
+def test_a_newer_copy_is_never_cleared() -> None:
+    backend = FakeWritableBackend()
+    copy_back, _writer = make_copy_back(backend)
+    copy_back.write(1, "fake secret", sensitive=True)
+    backend.other_app_copies("fake newer copy")
+    assert copy_back.clear_if_ours(1) == ClearOutcome.REPLACED
+    assert backend.text == "fake newer copy"
+
+
+def test_own_write_ignored_by_poller_but_other_copies_reported() -> None:
+    backend = FakeWritableBackend(step_on_write=3)  # several steps per write is fine
+    copy_back, writer = make_copy_back(backend)
+    seen: list[int] = []
+    poller = PasteboardPoller(MacClipboard(backend), seen.append, writer.is_own_change)
+    poller.poll_once()  # start state
+    copy_back.write(1, "fake secret", sensitive=True)
+    assert poller.poll_once() is False  # our own write
+    backend.other_app_copies("fake other copy")
+    assert poller.poll_once() is True
+    assert len(seen) == 1
+
+
+def test_clearing_our_own_copy_is_also_ignored_by_poller() -> None:
+    backend = FakeWritableBackend()
+    copy_back, writer = make_copy_back(backend)
+    poller = PasteboardPoller(MacClipboard(backend), lambda _c: None, writer.is_own_change)
+    poller.poll_once()
+    copy_back.write(1, "fake secret", sensitive=True)
+    poller.poll_once()
+    copy_back.clear_if_ours(1)
+    assert poller.poll_once() is False
+
+
+def test_windows_copy_back_defaults_are_unchanged() -> None:
+    class Recorder:
+        def __init__(self):
+            self.written = []
+            self.names = []
+
+        def open(self, window):
+            return True
+
+        def close(self):
+            pass
+
+        def empty(self):
+            pass
+
+        def set_text(self, text):
+            pass
+
+        def set_format_bytes(self, format_id, data):
+            self.written.append((format_id, data))
+
+        def register_format(self, name):
+            self.names.append(name)
+            return len(self.names)
+
+        def owner(self):
+            return None
+
+        def sequence_number(self):
+            return 0
+
+    api = Recorder()
+    CopyBack(api).write(1, "fake", sensitive=True)
+    assert api.names == [
+        "ExcludeClipboardContentFromMonitorProcessing",
+        "CanIncludeInClipboardHistory",
+        "CanUploadToCloudClipboard",
+    ]
+    assert api.written == [(1, b"\x00\x00\x00\x00"), (2, b"\x00\x00\x00\x00"), (3, b"\x00\x00\x00\x00")]
+
+
+# --- the platform factory ----------------------------------------------------
+
+
+def test_factory_windows_guard_is_a_real_mutex() -> None:
+    from smartclip.platform_services import WindowsInstanceGuard
+
+    name = "Local\\SmartClipboard-test-guard-" + str(id(object()))
+    first, second = WindowsInstanceGuard(name), WindowsInstanceGuard(name)
+    assert first.acquire() is True
+    assert second.acquire() is False
+    first.release()
+
+
+def test_factory_picks_by_system(tmp_path: Path) -> None:
+    windows = platform_services.for_name("windows")
+    assert windows.name == "windows"
+    assert [s.label for s in windows.autostart_switches()] == [
+        "Start with Windows",
+        "Start menu shortcut",
+    ]
+    mac = platform_services.for_name("macos")
+    assert mac.name == "macos"
+    assert [s.label for s in mac.autostart_switches()] == ["Start at login"]
+    guard = mac.instance_guard(tmp_path)
+    assert isinstance(guard, InstanceLock)
+    assert platform_services.current().name == "windows"

@@ -197,14 +197,19 @@ class CopyBack:
         attempts: int = OPEN_ATTEMPTS,
         delay_seconds: float = RETRY_DELAY_SECONDS,
         sleep: Callable[[float], None] = time.sleep,
+        opt_out_names: tuple[str, ...] = OPT_OUT_FORMAT_NAMES,
+        opt_out_data: bytes = _DWORD_ZERO,
     ) -> None:
+        # opt_out_names and opt_out_data default to the Windows formats; the
+        # macOS port passes its own marker types (smartclip/mac/copyback.py).
         self._api = api or Win32ClipboardWriter()
         self.clear_after = clear_after
         self.capture_clear_after = capture_clear_after
         self._attempts = attempts
         self._delay_seconds = delay_seconds
         self._sleep = sleep
-        self._opt_out_ids = [self._api.register_format(name) for name in OPT_OUT_FORMAT_NAMES]
+        self._opt_out_data = opt_out_data
+        self._opt_out_ids = [self._api.register_format(name) for name in opt_out_names]
         self._clear_pending = False
         # The sequence number of a captured secret waiting to be cleared.
         self._capture_pending: int | None = None
@@ -228,7 +233,7 @@ class CopyBack:
             self._api.set_text(text)
             if sensitive:
                 for format_id in self._opt_out_ids:
-                    self._api.set_format_bytes(format_id, _DWORD_ZERO)
+                    self._api.set_format_bytes(format_id, self._opt_out_data)
         finally:
             self._api.close()
         self._clear_pending = sensitive
