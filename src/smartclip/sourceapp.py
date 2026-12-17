@@ -38,14 +38,18 @@ against copies from real apps. Default tests use a fake.
 
 import ctypes
 import ntpath
-from ctypes import wintypes
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
-import pywintypes
-import win32gui
-import win32process
+from smartclip.osapi import IS_WINDOWS
+
+if IS_WINDOWS:
+    from ctypes import wintypes
+
+    import pywintypes
+    import win32gui
+    import win32process
 
 # Lets us read a process's image name without the stronger rights that
 # reading its memory would need. Works for most processes, including many
@@ -53,22 +57,23 @@ import win32process
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _MAX_PATH_CHARS = 32_768
 
-_user32 = ctypes.WinDLL("user32", use_last_error=True)
-_user32.GetClipboardOwner.argtypes = []
-_user32.GetClipboardOwner.restype = wintypes.HWND
+if IS_WINDOWS:
+    _user32 = ctypes.WinDLL("user32", use_last_error=True)
+    _user32.GetClipboardOwner.argtypes = []
+    _user32.GetClipboardOwner.restype = wintypes.HWND
 
-_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-_kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-_kernel32.OpenProcess.restype = wintypes.HANDLE
-_kernel32.QueryFullProcessImageNameW.argtypes = [
-    wintypes.HANDLE,
-    wintypes.DWORD,
-    wintypes.LPWSTR,
-    ctypes.POINTER(wintypes.DWORD),
-]
-_kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
-_kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-_kernel32.CloseHandle.restype = wintypes.BOOL
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    _kernel32.OpenProcess.restype = wintypes.HANDLE
+    _kernel32.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    _kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    _kernel32.CloseHandle.restype = wintypes.BOOL
 
 
 class SourceMethod(StrEnum):

@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 
+from smartclip.osapi import IS_MACOS
+
 APP_DIR_NAME = "SmartClipboard"
 DATABASE_FILE_NAME = "items.db"
 LOG_DIR_NAME = "logs"
@@ -118,6 +120,9 @@ HOTKEY_FORCE_SAVE = "Ctrl+Alt+F"
 
 def app_data_dir() -> Path:
     """Return the app's data folder. Does not create it."""
+    if IS_MACOS:
+        # macOS port (CLAUDE.md section 18); untested on a Mac.
+        return Path.home() / "Library" / "Application Support" / APP_DIR_NAME
     base = os.environ.get("LOCALAPPDATA")
     if not base:
         raise RuntimeError("LOCALAPPDATA is not set; this app runs on Windows only")

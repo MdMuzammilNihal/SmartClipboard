@@ -33,23 +33,28 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-import pywintypes
-import win32api
-import win32con
-import win32gui
-
 from smartclip import logsafe
+from smartclip.osapi import IS_WINDOWS
+
+if IS_WINDOWS:
+    import pywintypes
+    import win32api
+    import win32con
+    import win32gui
 
 WM_HOTKEY = 0x0312
 # Stops Windows sending the message again and again while the keys are held.
 MOD_NOREPEAT = 0x4000
 
+# Values of win32con.MOD_ALT, MOD_CONTROL, MOD_SHIFT and MOD_WIN, written out so
+# parsing works on any system (a test checks them against win32con).
 _MODIFIERS = {
-    "ctrl": win32con.MOD_CONTROL,
-    "alt": win32con.MOD_ALT,
-    "shift": win32con.MOD_SHIFT,
-    "win": win32con.MOD_WIN,
+    "ctrl": 0x0002,
+    "alt": 0x0001,
+    "shift": 0x0004,
+    "win": 0x0008,
 }
+_VK_F1 = 0x70  # win32con.VK_F1
 _START_TIMEOUT_SECONDS = 5.0
 _STOP_TIMEOUT_SECONDS = 5.0
 
@@ -97,7 +102,7 @@ def _virtual_key(name: str) -> int:
     if name.startswith("f") and name[1:].isdigit():
         number = int(name[1:])
         if 1 <= number <= 24:
-            return win32con.VK_F1 + number - 1
+            return _VK_F1 + number - 1
     raise HotkeyError("unsupported key")
 
 

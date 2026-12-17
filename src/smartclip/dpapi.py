@@ -21,8 +21,11 @@ as the same Windows user, because DPAPI will decrypt for any process running
 under that account.
 """
 
-import pywintypes
-import win32crypt
+from smartclip.osapi import IS_WINDOWS
+
+if IS_WINDOWS:
+    import pywintypes
+    import win32crypt
 
 _CRYPTPROTECT_UI_FORBIDDEN = 0x01
 
@@ -33,6 +36,8 @@ class DpapiError(Exception):
 
 def protect(plaintext: bytes) -> bytes:
     """Encrypt bytes so only this Windows account on this PC can read them."""
+    if not IS_WINDOWS:
+        raise DpapiError("DPAPI is only available on Windows")
     try:
         return win32crypt.CryptProtectData(
             plaintext, None, None, None, None, _CRYPTPROTECT_UI_FORBIDDEN
@@ -43,6 +48,8 @@ def protect(plaintext: bytes) -> bytes:
 
 def unprotect(blob: bytes) -> bytes:
     """Decrypt a blob made by protect(). Raises DpapiError if it cannot."""
+    if not IS_WINDOWS:
+        raise DpapiError("DPAPI is only available on Windows")
     try:
         _description, plaintext = win32crypt.CryptUnprotectData(
             blob, None, None, None, _CRYPTPROTECT_UI_FORBIDDEN

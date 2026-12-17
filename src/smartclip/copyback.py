@@ -89,12 +89,14 @@ from datetime import timedelta
 from enum import StrEnum
 from typing import Protocol
 
-import pywintypes
-import win32clipboard
-import win32con
-
 from smartclip import config, logsafe
 from smartclip.gate import CAN_INCLUDE_IN_HISTORY_FORMAT, EXCLUDE_FROM_MONITOR_FORMAT
+from smartclip.osapi import IS_WINDOWS
+
+if IS_WINDOWS:
+    import pywintypes
+    import win32clipboard
+    import win32con
 
 CAN_UPLOAD_TO_CLOUD_FORMAT = "CanUploadToCloudClipboard"
 OPT_OUT_FORMAT_NAMES = (

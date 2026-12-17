@@ -58,20 +58,14 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import Future
-from ctypes import wintypes
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Protocol
 
-import pywintypes
-import win32api
-import win32clipboard
-import win32con
-import win32gui
-
 from smartclip import logsafe
 from smartclip.copyback import ClearOutcome, CopyBack
 from smartclip.gate import FormatReader, Gate, OptOutFormats, SkipReason
+from smartclip.osapi import IS_WINDOWS
 from smartclip.sourceapp import (
     UNKNOWN_SOURCE,
     SourceApp,
@@ -81,14 +75,24 @@ from smartclip.sourceapp import (
     find_source_app,
 )
 
+if IS_WINDOWS:
+    from ctypes import wintypes
+
+    import pywintypes
+    import win32api
+    import win32clipboard
+    import win32con
+    import win32gui
+
 WM_CLIPBOARDUPDATE = 0x031D
 # Our own message asking the listener thread for a force-save read.
-WM_FORCE_SAVE = win32con.WM_APP + 1
+WM_APP = 0x8000  # win32con.WM_APP, written out so the module imports anywhere
+WM_FORCE_SAVE = WM_APP + 1
 # Our own message asking the listener thread to run queued copy-backs.
-WM_COPY_BACK = win32con.WM_APP + 2
+WM_COPY_BACK = WM_APP + 2
 # Our own message asking the listener thread to (re)schedule or cancel the
 # clear of a captured secret.
-WM_CAPTURE_CLEAR = win32con.WM_APP + 3
+WM_CAPTURE_CLEAR = WM_APP + 3
 
 # How long to wait after the last change message before reading. Long enough
 # to merge the messages from one copy, short enough to feel instant.
@@ -113,15 +117,16 @@ _STOP_TIMEOUT_SECONDS = 5.0
 _log = logsafe.get_logger("listener")
 
 # pywin32 does not expose these functions, so they are called through ctypes.
-_user32 = ctypes.WinDLL("user32", use_last_error=True)
-_user32.AddClipboardFormatListener.argtypes = [wintypes.HWND]
-_user32.AddClipboardFormatListener.restype = wintypes.BOOL
-_user32.RemoveClipboardFormatListener.argtypes = [wintypes.HWND]
-_user32.RemoveClipboardFormatListener.restype = wintypes.BOOL
-_user32.SetTimer.argtypes = [wintypes.HWND, ctypes.c_size_t, wintypes.UINT, ctypes.c_void_p]
-_user32.SetTimer.restype = ctypes.c_size_t
-_user32.KillTimer.argtypes = [wintypes.HWND, ctypes.c_size_t]
-_user32.KillTimer.restype = wintypes.BOOL
+if IS_WINDOWS:
+    _user32 = ctypes.WinDLL("user32", use_last_error=True)
+    _user32.AddClipboardFormatListener.argtypes = [wintypes.HWND]
+    _user32.AddClipboardFormatListener.restype = wintypes.BOOL
+    _user32.RemoveClipboardFormatListener.argtypes = [wintypes.HWND]
+    _user32.RemoveClipboardFormatListener.restype = wintypes.BOOL
+    _user32.SetTimer.argtypes = [wintypes.HWND, ctypes.c_size_t, wintypes.UINT, ctypes.c_void_p]
+    _user32.SetTimer.restype = ctypes.c_size_t
+    _user32.KillTimer.argtypes = [wintypes.HWND, ctypes.c_size_t]
+    _user32.KillTimer.restype = wintypes.BOOL
 
 
 class ClipboardBusyError(Exception):

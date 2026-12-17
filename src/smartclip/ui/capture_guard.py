@@ -31,12 +31,15 @@ SECURITY REVIEW (owner):
 """
 
 import ctypes
-from ctypes import wintypes
 
 from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QWidget
 
 from smartclip import logsafe
+from smartclip.osapi import IS_WINDOWS
+
+if IS_WINDOWS:
+    from ctypes import wintypes
 
 WDA_NONE = 0x00
 WDA_MONITOR = 0x01
@@ -44,15 +47,18 @@ WDA_EXCLUDEFROMCAPTURE = 0x11
 
 _log = logsafe.get_logger("capture_guard")
 
-_user32 = ctypes.WinDLL("user32", use_last_error=True)
-_user32.SetWindowDisplayAffinity.argtypes = [wintypes.HWND, wintypes.DWORD]
-_user32.SetWindowDisplayAffinity.restype = wintypes.BOOL
-_user32.GetWindowDisplayAffinity.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-_user32.GetWindowDisplayAffinity.restype = wintypes.BOOL
+if IS_WINDOWS:
+    _user32 = ctypes.WinDLL("user32", use_last_error=True)
+    _user32.SetWindowDisplayAffinity.argtypes = [wintypes.HWND, wintypes.DWORD]
+    _user32.SetWindowDisplayAffinity.restype = wintypes.BOOL
+    _user32.GetWindowDisplayAffinity.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    _user32.GetWindowDisplayAffinity.restype = wintypes.BOOL
 
 
 def exclude_from_capture(hwnd: int) -> int:
     """Mark a top-level window of this process. Returns the affinity set (WDA_NONE on failure)."""
+    if not IS_WINDOWS:
+        return WDA_NONE  # macOS version not written yet (CLAUDE.md section 18)
     for affinity in (WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR):
         if _user32.SetWindowDisplayAffinity(hwnd, affinity):
             return affinity
@@ -62,6 +68,8 @@ def exclude_from_capture(hwnd: int) -> int:
 
 def current_affinity(hwnd: int) -> int | None:
     """Read a window's affinity back, or None if Windows refuses."""
+    if not IS_WINDOWS:
+        return None
     value = wintypes.DWORD()
     if not _user32.GetWindowDisplayAffinity(hwnd, ctypes.byref(value)):
         return None
