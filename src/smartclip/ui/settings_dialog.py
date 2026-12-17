@@ -38,12 +38,13 @@ from PySide6.QtWidgets import (
 
 from smartclip import settings as settings_module
 from smartclip.settings import Settings, SettingsStore
+from smartclip.ui import typeface
 from smartclip.ui.geometry import fit_size
 
 # Same size as the main window (window.WINDOW_SIZE; a test keeps them equal).
 PANEL_WIDTH = 380
 PANEL_HEIGHT = 520
-FONT_LABELS = {"plex": "IBM Plex Serif", "system": "Windows default (Segoe UI)"}
+FONT_LABELS = {"plex": "IBM Plex Serif", "system": typeface.system_label()}
 POSITION_LABELS = {"pointer": "Next to the pointer", "remembered": "Where I left it"}
 
 

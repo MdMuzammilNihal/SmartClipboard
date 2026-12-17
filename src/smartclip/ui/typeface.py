@@ -18,6 +18,8 @@ from pathlib import Path
 
 from PySide6.QtGui import QFont, QFontDatabase
 
+from smartclip.osapi import IS_MACOS, IS_WINDOWS
+
 FONT_DIR = Path(__file__).with_name("fonts")
 FONT_FILES = (
     "IBMPlexSerif-Regular.ttf",
@@ -28,7 +30,11 @@ FONT_FILES = (
 FAMILY = "IBM Plex Serif"
 # Used when the bundled files are missing or fail to load.
 FALLBACK_FAMILIES = ["Georgia", "serif"]
-SYSTEM_FAMILY = "Segoe UI"
+SYSTEM_FAMILY = "Segoe UI"  # the Windows system font
+# macOS (NOT SEEN ON A MAC): the system font is San Francisco, which has no
+# installable family name, so Qt is asked for it (system_family below). Used
+# only if Qt cannot say.
+MAC_FALLBACK_FAMILY = "Helvetica Neue"
 # Body text in the popup: 13 px (the plan's type scale for a 380 px window).
 BODY_PIXEL_SIZE = 13
 
@@ -53,15 +59,36 @@ def load_bundled_fonts() -> list[str]:
     return families
 
 
+def system_family(is_windows: bool = IS_WINDOWS, is_macos: bool = IS_MACOS) -> str:
+    """The family the "system" choice uses: Segoe UI on Windows (unchanged),
+    the platform's own UI font elsewhere."""
+    if is_windows:
+        return SYSTEM_FAMILY
+    asked = QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont).family()
+    if asked:
+        return asked
+    return MAC_FALLBACK_FAMILY if is_macos else "sans-serif"
+
+
+def system_label(is_windows: bool = IS_WINDOWS, is_macos: bool = IS_MACOS) -> str:
+    """How the settings panel names the "system" choice on this system."""
+    if is_windows:
+        return "Windows default (Segoe UI)"
+    if is_macos:
+        return "macOS default (San Francisco)"
+    return "System default"
+
+
 def app_font(choice: str = "plex") -> QFont:
     """The default font for the app's windows.
 
     "plex" (the default): Plex Serif, then the fallbacks. "system": the
-    Windows default, Segoe UI (settings choice, UI plan item 1).
+    platform's own UI font, Segoe UI on Windows (settings choice, UI plan item 1).
+    The saved value stays "system" on every system, so settings files carry over.
     """
     font = QFont()
     if choice == "system":
-        font.setFamilies([SYSTEM_FAMILY])
+        font.setFamilies([system_family()])
     else:
         font.setFamilies([FAMILY, *FALLBACK_FAMILIES])
     font.setPixelSize(BODY_PIXEL_SIZE)
