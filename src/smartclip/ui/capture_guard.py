@@ -31,6 +31,7 @@ SECURITY REVIEW (owner):
 """
 
 import ctypes
+from typing import Protocol
 
 from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QWidget
@@ -44,6 +45,16 @@ if IS_WINDOWS:
 WDA_NONE = 0x00
 WDA_MONITOR = 0x01
 WDA_EXCLUDEFROMCAPTURE = 0x11
+# What CaptureGuard.guard returns on the backend (non-Windows) path.
+MARKED = 1
+
+
+class CaptureBackend(Protocol):
+    """Marks a window as excluded from capture. Tests supply a fake."""
+
+    def is_excluded(self, window_id: int) -> bool: ...
+    def exclude(self, window_id: int) -> bool:
+        """Mark the window. False if it could not be done."""
 
 _log = logsafe.get_logger("capture_guard")
 
@@ -83,9 +94,14 @@ class CaptureGuard(QObject):
     any window is shown. It never stops an event; it only looks at them.
     """
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self, parent: QObject | None = None, backend: "CaptureBackend | None" = None
+    ) -> None:
         super().__init__(parent)
         self.marked = 0
+        # None: the Windows functions above (the default, unchanged). The
+        # macOS port passes smartclip.mac.capture_guard's backend instead.
+        self._backend = backend
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt name)
         if (
@@ -98,6 +114,8 @@ class CaptureGuard(QObject):
 
     def guard(self, window: QWidget) -> int:
         """Mark one window unless it already is. Returns its affinity afterwards."""
+        if self._backend is not None:
+            return self._guard_with_backend(window)
         hwnd = int(window.winId())
         current = current_affinity(hwnd)
         if current not in (None, WDA_NONE):
@@ -109,3 +127,16 @@ class CaptureGuard(QObject):
                 _log, "capture_exclusion_set", affinity=applied, windows_marked=self.marked
             )
         return applied
+
+    def _guard_with_backend(self, window: QWidget) -> int:
+        """The non-Windows path: ask the backend. Returns MARKED or WDA_NONE."""
+        assert self._backend is not None
+        window_id = int(window.winId())
+        if self._backend.is_excluded(window_id):
+            return MARKED
+        if not self._backend.exclude(window_id):
+            logsafe.log_event(_log, "capture_exclusion_failed")
+            return WDA_NONE
+        self.marked += 1
+        logsafe.log_event(_log, "capture_exclusion_set", windows_marked=self.marked)
+        return MARKED
