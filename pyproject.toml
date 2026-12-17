@@ -11,19 +11,21 @@ requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 
+# Windows-only packages carry a sys_platform marker, so a macOS install skips
+# them (macOS port, CLAUDE.md section 18). Nothing changes on Windows.
 # Dependencies are pinned and deliberately few. The app must make no network
 # calls, so every addition needs a reason and a check of what it does.
 dependencies = [
-    "pywin32==312",
+    "pywin32==312; sys_platform == 'win32'",
     # Windows Runtime bindings, used only to remove confirmed secrets from
     # Win+V clipboard history (winhistory.py; owner's approval 2026-11-19).
     # No network use. Storage.Streams is required by DataTransfer; it is
     # pinned here so every install gets the same version.
-    "winrt-runtime==4.2.0",
-    "winrt-Windows.ApplicationModel.DataTransfer==4!10.0.28000.2957",
-    "winrt-Windows.Foundation==4!10.0.28000.2957",
-    "winrt-Windows.Foundation.Collections==4!10.0.28000.2957",
-    "winrt-Windows.Storage.Streams==4!10.0.28000.2957",
+    "winrt-runtime==4.2.0; sys_platform == 'win32'",
+    "winrt-Windows.ApplicationModel.DataTransfer==4!10.0.28000.2957; sys_platform == 'win32'",
+    "winrt-Windows.Foundation==4!10.0.28000.2957; sys_platform == 'win32'",
+    "winrt-Windows.Foundation.Collections==4!10.0.28000.2957; sys_platform == 'win32'",
+    "winrt-Windows.Storage.Streams==4!10.0.28000.2957; sys_platform == 'win32'",
     # AES-256-GCM for the macOS port, where there is no DPAPI (dpapi.py;
     # owner's approval 2026-12-17). Installed everywhere so the encryption is
     # tested on Windows too; the Windows app never imports it. No network use.
