@@ -9,7 +9,11 @@ import os
 import sys
 
 import pytest
-import win32gui
+
+from smartclip.osapi import IS_WINDOWS  # noqa: E402
+
+if IS_WINDOWS:
+    import win32gui
 
 from smartclip.sourceapp import (
     UNKNOWN_SOURCE,
@@ -132,16 +136,19 @@ def test_a_path_from_the_lookup_never_reaches_the_result() -> None:
 # --- Real lookups, on this test process only ---
 
 
+@pytest.mark.windows_only
 def test_real_lookup_handles_a_window_that_does_not_exist() -> None:
     # A handle value no real window uses: the lookup must return None, not raise.
     assert Win32WindowApi().process_id(0x7FFFFFF0) is None
 
 
+@pytest.mark.windows_only
 def test_real_lookup_handles_a_process_that_does_not_exist() -> None:
     # Odd values are never real process IDs on Windows.
     assert Win32WindowApi().executable_name(1_000_001) is None
 
 
+@pytest.mark.windows_only
 def test_real_lookup_names_our_own_process() -> None:
     hwnd = win32gui.CreateWindow("STATIC", "", 0, 0, 0, 0, 0, 0, 0, 0, None)
     try:

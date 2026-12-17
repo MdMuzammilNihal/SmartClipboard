@@ -17,10 +17,14 @@ from collections.abc import Callable, Iterator
 from datetime import timedelta
 
 import pytest
-import win32api
-import win32clipboard
-import win32con
-import win32gui
+
+from smartclip.osapi import IS_WINDOWS  # noqa: E402
+
+if IS_WINDOWS:
+    import win32api
+    import win32clipboard
+    import win32con
+    import win32gui
 
 from smartclip import config, logsafe
 from smartclip.copyback import OPT_OUT_FORMAT_NAMES, ClearOutcome, CopyBack
@@ -239,6 +243,7 @@ def start_listener(writer: SequenceWriter, after: timedelta) -> tuple[ClipboardL
     return running, copy_back
 
 
+@pytest.mark.windows_only
 def test_listener_clears_after_the_delay() -> None:
     writer = SequenceWriter()
     running, _ = start_listener(writer, timedelta(milliseconds=100))
@@ -250,6 +255,7 @@ def test_listener_clears_after_the_delay() -> None:
         running.stop()
 
 
+@pytest.mark.windows_only
 def test_listener_cancel_before_due_keeps_text() -> None:
     writer = SequenceWriter()
     running, copy_back = start_listener(writer, timedelta(milliseconds=200))
@@ -263,6 +269,7 @@ def test_listener_cancel_before_due_keeps_text() -> None:
         running.stop()
 
 
+@pytest.mark.windows_only
 def test_listener_never_wipes_a_newer_copy() -> None:
     writer = SequenceWriter()
     running, _ = start_listener(writer, timedelta(milliseconds=100))
@@ -275,6 +282,7 @@ def test_listener_never_wipes_a_newer_copy() -> None:
         running.stop()
 
 
+@pytest.mark.windows_only
 def test_listener_busy_clear_is_retried_then_given_up() -> None:
     writer = SequenceWriter()
     running, copy_back = start_listener(writer, timedelta(milliseconds=50))
@@ -288,6 +296,7 @@ def test_listener_busy_clear_is_retried_then_given_up() -> None:
         running.stop()
 
 
+@pytest.mark.windows_only
 def test_stopping_clears_a_pending_unchanged_secret() -> None:
     writer = SequenceWriter()
     running, copy_back = start_listener(writer, timedelta(minutes=5))

@@ -388,6 +388,7 @@ def test_key_error_message_says_what_to_do(tmp_path: Path) -> None:
     assert "not be merged" in message
 
 
+@pytest.mark.windows_only
 def test_single_instance_lock_refuses_a_second_holder() -> None:
     import win32api
     import win32event

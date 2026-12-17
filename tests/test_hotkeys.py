@@ -12,8 +12,12 @@ import threading
 from collections.abc import Iterator
 
 import pytest
-import win32con
-import win32gui
+
+from smartclip.osapi import IS_WINDOWS  # noqa: E402
+
+if IS_WINDOWS:
+    import win32con
+    import win32gui
 
 from smartclip import config, logsafe
 from smartclip.hotkeys import (
@@ -24,7 +28,11 @@ from smartclip.hotkeys import (
     parse_hotkey,
 )
 
-CTRL_ALT = win32con.MOD_CONTROL | win32con.MOD_ALT
+# The values of win32con.MOD_* and VK_F*, written out so the parsing tests run on
+# any system (test_platform_imports checks them against win32con on Windows).
+MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN = 0x1, 0x2, 0x4, 0x8
+VK_F1, VK_F12 = 0x70, 0x7B
+CTRL_ALT = MOD_CONTROL | MOD_ALT
 UNUSUAL_A = "Ctrl+Alt+Shift+F23"
 UNUSUAL_B = "Ctrl+Alt+Shift+F22"
 
@@ -51,9 +59,9 @@ def test_default_hotkeys_parse() -> None:
     [
         ("ctrl+alt+s", Hotkey(CTRL_ALT, ord("S"))),
         (" Ctrl + Alt + 7 ", Hotkey(CTRL_ALT, ord("7"))),
-        ("Shift+Win+F12", Hotkey(win32con.MOD_SHIFT | win32con.MOD_WIN, win32con.VK_F12)),
-        ("Alt+F1", Hotkey(win32con.MOD_ALT, win32con.VK_F1)),
-        ("Ctrl+F24", Hotkey(win32con.MOD_CONTROL, win32con.VK_F1 + 23)),
+        ("Shift+Win+F12", Hotkey(MOD_SHIFT | MOD_WIN, VK_F12)),
+        ("Alt+F1", Hotkey(MOD_ALT, VK_F1)),
+        ("Ctrl+F24", Hotkey(MOD_CONTROL, VK_F1 + 23)),
     ],
 )
 def test_hotkeys_parse(text: str, expected: Hotkey) -> None:
@@ -90,6 +98,7 @@ def press(listener: HotkeyListener, name: str) -> None:
     win32gui.PostMessage(handle, WM_HOTKEY, listener.hotkey_id(name), 0)
 
 
+@pytest.mark.windows_only
 def test_hotkey_runs_its_callback() -> None:
     pressed_a, pressed_b = threading.Event(), threading.Event()
     listener = HotkeyListener(
@@ -110,6 +119,7 @@ def test_hotkey_runs_its_callback() -> None:
     assert not listener.is_running
 
 
+@pytest.mark.windows_only
 def test_combination_already_taken_is_reported() -> None:
     first = HotkeyListener({"a": (parse_hotkey(UNUSUAL_A), lambda: None)})
     second = HotkeyListener({"a": (parse_hotkey(UNUSUAL_A), lambda: None)})
@@ -121,6 +131,7 @@ def test_combination_already_taken_is_reported() -> None:
         first.stop()
 
 
+@pytest.mark.windows_only
 def test_hotkey_is_released_on_stop() -> None:
     first = HotkeyListener({"a": (parse_hotkey(UNUSUAL_A), lambda: None)})
     first.start()
@@ -132,6 +143,7 @@ def test_hotkey_is_released_on_stop() -> None:
         again.stop()
 
 
+@pytest.mark.windows_only
 def test_failing_callback_does_not_stop_the_thread_or_leak(
     log_output: io.StringIO, capfd: pytest.CaptureFixture[str]
 ) -> None:
@@ -160,6 +172,7 @@ def test_failing_callback_does_not_stop_the_thread_or_leak(
     assert secret_message not in text + captured.out + captured.err
 
 
+@pytest.mark.windows_only
 def test_unknown_hotkey_id_is_ignored() -> None:
     pressed = threading.Event()
     listener = HotkeyListener({"a": (parse_hotkey(UNUSUAL_A), pressed.set)})
@@ -175,6 +188,7 @@ def test_unknown_hotkey_id_is_ignored() -> None:
         listener.stop()
 
 
+@pytest.mark.windows_only
 def test_starting_twice_is_an_error() -> None:
     listener = HotkeyListener({"a": (parse_hotkey(UNUSUAL_A), lambda: None)})
     listener.start()

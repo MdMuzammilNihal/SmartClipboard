@@ -17,10 +17,14 @@ from collections.abc import Callable, Iterator
 from datetime import timedelta
 
 import pytest
-import win32api
-import win32clipboard
-import win32con
-import win32gui
+
+from smartclip.osapi import IS_WINDOWS  # noqa: E402
+
+if IS_WINDOWS:
+    import win32api
+    import win32clipboard
+    import win32con
+    import win32gui
 
 from smartclip import logsafe
 from smartclip.copyback import (
@@ -288,6 +292,7 @@ def listener(writer: FakeWriter) -> Iterator[ClipboardListener]:
     running.stop()
 
 
+@pytest.mark.windows_only
 def test_copy_back_runs_on_the_listener_window(
     listener: ClipboardListener, writer: FakeWriter
 ) -> None:
@@ -298,6 +303,7 @@ def test_copy_back_runs_on_the_listener_window(
     assert writer.text == FAKE_NOTE
 
 
+@pytest.mark.windows_only
 def test_secret_is_cleared_after_the_delay(
     listener: ClipboardListener, writer: FakeWriter
 ) -> None:
@@ -307,6 +313,7 @@ def test_secret_is_cleared_after_the_delay(
     assert wait_until(lambda: writer.text is None)
 
 
+@pytest.mark.windows_only
 def test_plain_item_is_not_cleared(listener: ClipboardListener, writer: FakeWriter) -> None:
     future = listener.request_copy_back(FAKE_NOTE, sensitive=False)
     assert future is not None and future.result(timeout=3) is True
@@ -314,6 +321,7 @@ def test_plain_item_is_not_cleared(listener: ClipboardListener, writer: FakeWrit
     assert writer.text == FAKE_NOTE
 
 
+@pytest.mark.windows_only
 def test_listener_never_wipes_a_newer_copy(
     listener: ClipboardListener, writer: FakeWriter
 ) -> None:
@@ -324,6 +332,7 @@ def test_listener_never_wipes_a_newer_copy(
     assert writer.text == "FAKE newer copy from another app"
 
 
+@pytest.mark.windows_only
 def test_busy_clear_is_retried_then_given_up(writer: FakeWriter) -> None:
     copy_back = make_copy_back(writer, clear_after=timedelta(milliseconds=50))
     running = ClipboardListener(
@@ -341,6 +350,7 @@ def test_busy_clear_is_retried_then_given_up(writer: FakeWriter) -> None:
         running.stop()
 
 
+@pytest.mark.windows_only
 def test_stopping_clears_a_pending_secret(writer: FakeWriter) -> None:
     copy_back = make_copy_back(writer, clear_after=timedelta(minutes=5))
     running = ClipboardListener(
@@ -360,6 +370,7 @@ def test_request_when_not_running_returns_none() -> None:
     assert stopped.request_copy_back(FAKE_SECRET, sensitive=True) is None
 
 
+@pytest.mark.windows_only
 def test_listener_copy_back_never_logs_content(
     log_output: io.StringIO, listener: ClipboardListener, writer: FakeWriter
 ) -> None:
@@ -465,6 +476,7 @@ def test_real_newer_copy_is_not_cleared() -> None:
         win32gui.UnregisterClass(other_class, instance)
 
 
+@pytest.mark.windows_only
 def test_real_writer_matches_the_protocol() -> None:
     # Constructing the real writer registers format names only; it does not
     # touch the clipboard's content, so this runs by default.

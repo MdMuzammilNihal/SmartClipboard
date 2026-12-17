@@ -76,6 +76,7 @@ def test_repr_hides_the_key() -> None:
 
 
 def test_key_path_is_under_local_app_data(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(config, "IS_MACOS", False)  # the Windows branch of app_data_dir
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     assert config.dedupe_key_path() == tmp_path / "SmartClipboard" / "dedupe.key"
 

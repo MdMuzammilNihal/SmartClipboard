@@ -3,6 +3,8 @@
 import plistlib
 from pathlib import Path
 
+import pytest
+
 from smartclip import config
 from smartclip.gate import Gate, SkipReason
 from smartclip.mac import pasteboard
@@ -297,6 +299,7 @@ def test_windows_copy_back_defaults_are_unchanged() -> None:
 # --- the platform factory ----------------------------------------------------
 
 
+@pytest.mark.windows_only
 def test_factory_windows_guard_is_a_real_mutex() -> None:
     from smartclip.platform_services import WindowsInstanceGuard
 
@@ -319,4 +322,6 @@ def test_factory_picks_by_system(tmp_path: Path) -> None:
     assert [s.label for s in mac.autostart_switches()] == ["Start at login"]
     guard = mac.instance_guard(tmp_path)
     assert isinstance(guard, InstanceLock)
-    assert platform_services.current().name == "windows"
+    from smartclip.osapi import IS_MACOS, IS_WINDOWS
+
+    assert platform_services.current().name == ("windows" if IS_WINDOWS else "macos" if IS_MACOS else "")

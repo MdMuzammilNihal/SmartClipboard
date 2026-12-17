@@ -18,6 +18,7 @@ def qapp() -> QApplication:
     return QApplication.instance() or QApplication([])
 
 
+@pytest.mark.windows_only
 def test_windows_is_unchanged(qapp) -> None:
     assert typeface.system_family() == "Segoe UI"
     assert typeface.system_label() == "Windows default (Segoe UI)"

@@ -6,9 +6,13 @@ Whether capture tools really leave the window out is a manual check.
 """
 
 import pytest
-import win32api
-import win32con
-import win32gui
+
+from smartclip.osapi import IS_WINDOWS  # noqa: E402
+
+if IS_WINDOWS:
+    import win32api
+    import win32con
+    import win32gui
 
 from smartclip.ui import capture_guard
 
@@ -29,6 +33,7 @@ def hwnd():
     win32gui.UnregisterClass(atom, window_class.hInstance)
 
 
+@pytest.mark.windows_only
 def test_window_is_excluded_from_capture(hwnd: int) -> None:
     assert capture_guard.current_affinity(hwnd) == capture_guard.WDA_NONE
     applied = capture_guard.exclude_from_capture(hwnd)

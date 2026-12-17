@@ -40,6 +40,7 @@ def ink(image: QImage) -> int:
     )
 
 
+@pytest.mark.windows_only
 def test_use_drawn_is_off_on_windows() -> None:
     assert icons.USE_DRAWN is False  # the Windows window keeps its icon fonts
 

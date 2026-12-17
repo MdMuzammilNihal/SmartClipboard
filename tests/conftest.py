@@ -2,6 +2,40 @@
 
 import pytest
 
+from smartclip.osapi import IS_WINDOWS
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers", "windows_only: needs the real Windows APIs (skipped on other systems)"
+    )
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Skip `windows_only` tests when the app is not running on Windows."""
+    if IS_WINDOWS:
+        return
+    skip = pytest.mark.skip(reason="needs the real Windows APIs")
+    for item in items:
+        if "windows_only" in item.keywords:
+            item.add_marker(skip)
+
+
+@pytest.fixture(autouse=True)
+def encryption_off_windows():  # noqa: ANN201
+    """Off Windows there is no DPAPI, so give storage tests the AES-GCM sealer.
+
+    A fixed fake key; the real macOS app will install a Keychain-backed one.
+    """
+    if IS_WINDOWS:
+        yield
+        return
+    from smartclip import dpapi
+
+    dpapi.use_sealer(dpapi.AesGcmSealer(bytes(range(dpapi.KEY_BYTES))))
+    yield
+    dpapi.use_sealer(None)
+
 
 @pytest.fixture(autouse=True)
 def flush_qt_deletions():  # noqa: ANN201

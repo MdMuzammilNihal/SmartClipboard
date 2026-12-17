@@ -122,6 +122,7 @@ def test_mac_path_uses_the_installed_sealer(monkeypatch: pytest.MonkeyPatch) -> 
     assert dpapi.unprotect(blob) == FAKE_TEXT
 
 
+@pytest.mark.windows_only
 def test_windows_path_still_uses_dpapi_even_with_a_sealer(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(dpapi, "_sealer", AesGcmSealer(FAKE_KEY))
     blob = dpapi.protect(FAKE_TEXT)

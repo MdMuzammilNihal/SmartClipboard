@@ -18,9 +18,13 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
-import win32clipboard
-import win32con
-import win32gui
+
+from smartclip.osapi import IS_WINDOWS  # noqa: E402
+
+if IS_WINDOWS:
+    import win32clipboard
+    import win32con
+    import win32gui
 
 from smartclip import logsafe
 from smartclip.listener import (
@@ -253,6 +257,7 @@ def send_update(listener: ClipboardListener) -> None:
     win32gui.PostMessage(handle, WM_CLIPBOARDUPDATE, 0, 0)
 
 
+@pytest.mark.windows_only
 def test_listener_starts_and_stops_cleanly(events: "queue.Queue[ClipboardEvent]") -> None:
     listener = ClipboardListener(events, windows=NoWindows(), api=FakeClipboard())
     listener.start()
@@ -263,10 +268,12 @@ def test_listener_starts_and_stops_cleanly(events: "queue.Queue[ClipboardEvent]"
     assert listener.window_handle is None
 
 
+@pytest.mark.windows_only
 def test_stop_without_start_is_harmless(events: "queue.Queue[ClipboardEvent]") -> None:
     ClipboardListener(events, windows=NoWindows(), api=FakeClipboard()).stop()
 
 
+@pytest.mark.windows_only
 def test_starting_twice_is_an_error(events: "queue.Queue[ClipboardEvent]") -> None:
     listener = ClipboardListener(events, windows=NoWindows(), api=FakeClipboard())
     listener.start()
@@ -277,6 +284,7 @@ def test_starting_twice_is_an_error(events: "queue.Queue[ClipboardEvent]") -> No
         listener.stop()
 
 
+@pytest.mark.windows_only
 def test_listener_can_be_restarted(events: "queue.Queue[ClipboardEvent]") -> None:
     listener = ClipboardListener(events, windows=NoWindows(), api=FakeClipboard())
     listener.start()
@@ -286,6 +294,7 @@ def test_listener_can_be_restarted(events: "queue.Queue[ClipboardEvent]") -> Non
     listener.stop()
 
 
+@pytest.mark.windows_only
 def test_update_message_puts_an_event_on_the_queue(
     events: "queue.Queue[ClipboardEvent]",
 ) -> None:
@@ -301,6 +310,7 @@ def test_update_message_puts_an_event_on_the_queue(
     assert event.text == FAKE_TEXT
 
 
+@pytest.mark.windows_only
 def test_burst_of_updates_is_merged_into_one_read(
     events: "queue.Queue[ClipboardEvent]",
 ) -> None:
@@ -324,6 +334,7 @@ def test_burst_of_updates_is_merged_into_one_read(
         listener.stop()
 
 
+@pytest.mark.windows_only
 def test_failed_read_does_not_kill_the_listener_or_leak_text(
     events: "queue.Queue[ClipboardEvent]",
     log_output: io.StringIO,
@@ -360,6 +371,7 @@ class WindowRecordingClipboard(FakeClipboard):
         super().open(window)
 
 
+@pytest.mark.windows_only
 def test_listener_opens_the_clipboard_for_its_own_window(
     events: "queue.Queue[ClipboardEvent]",
 ) -> None:
@@ -378,6 +390,7 @@ def test_listener_opens_the_clipboard_for_its_own_window(
     assert handle is not None
 
 
+@pytest.mark.windows_only
 def test_two_listeners_can_run_at_once(events: "queue.Queue[ClipboardEvent]") -> None:
     first = ClipboardListener(events, windows=NoWindows(), api=FakeClipboard())
     second = ClipboardListener(events, windows=NoWindows(), api=FakeClipboard())
@@ -454,9 +467,9 @@ def test_real_copies_in_a_row_are_all_captured(
 @pytest.mark.parametrize(
     ("clipboard_format", "data"),
     [
-        (win32con.CF_UNICODETEXT, FAKE_TEXT),
+        (13, FAKE_TEXT),  # win32con.CF_UNICODETEXT
         # Only ANSI text: Windows converts it when we ask for Unicode.
-        (win32con.CF_TEXT, FAKE_TEXT.encode("ascii")),
+        (1, FAKE_TEXT.encode("ascii")),  # win32con.CF_TEXT
     ],
 )
 def test_real_read_leaves_the_sequence_number_unchanged(

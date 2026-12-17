@@ -10,6 +10,8 @@ import subprocess
 import sys
 import textwrap
 
+import pytest
+
 _PROGRAM = textwrap.dedent(
     """
     import sys
@@ -53,6 +55,7 @@ def test_modules_import_without_windows_libraries() -> None:
     assert result.stdout.strip() == "ok"
 
 
+@pytest.mark.windows_only
 def test_hotkey_constants_match_win32con() -> None:
     import win32con
 

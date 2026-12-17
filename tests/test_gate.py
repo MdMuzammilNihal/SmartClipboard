@@ -19,9 +19,13 @@ import time
 from collections.abc import Iterator
 
 import pytest
-import win32clipboard
-import win32con
-import win32gui
+
+from smartclip.osapi import IS_WINDOWS  # noqa: E402
+
+if IS_WINDOWS:
+    import win32clipboard
+    import win32con
+    import win32gui
 
 from smartclip import logsafe
 from smartclip.gate import (
@@ -536,6 +540,7 @@ def test_force_save_logs_reasons_only(log_output: io.StringIO) -> None:
     assert FAKE_TEXT not in text and FAKE_APP not in text
 
 
+@pytest.mark.windows_only
 def test_listener_force_save_request_while_paused() -> None:
     events: "queue.Queue[ClipboardEvent]" = queue.Queue()
     api = FakeClipboard()
@@ -554,6 +559,7 @@ def test_listener_force_save_request_while_paused() -> None:
 # --- The real listener thread, fake clipboard behind it ---
 
 
+@pytest.mark.windows_only
 def test_listener_thread_respects_pause() -> None:
     events: "queue.Queue[ClipboardEvent]" = queue.Queue()
     api = FakeClipboard()
@@ -575,6 +581,7 @@ def test_listener_thread_respects_pause() -> None:
         listener.stop()
 
 
+@pytest.mark.windows_only
 def test_listener_uses_the_gate_it_was_given() -> None:
     gate = Gate()
     listener = ClipboardListener(queue.Queue(), api=FakeClipboard(), gate=gate)
