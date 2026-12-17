@@ -128,6 +128,7 @@ from PySide6.QtWidgets import (
 from smartclip import naming
 from smartclip.labels import Label, SecretState
 from smartclip.storage import StoredItem
+from smartclip.ui import icons
 from smartclip.ui import theme as themes
 from smartclip.ui.confirm import ask_confirm
 from smartclip.ui.empty_view import EmptyView
@@ -962,13 +963,13 @@ class CardDelegate(QStyledItemDelegate):
         center = Qt.AlignmentFlag.AlignCenter
         if rects.pin is not None:
             painter.setPen(QColor(t.accent))
-            painter.drawText(rects.pin, center, _GLYPH_PIN)
+            _draw_glyph(painter, rects.pin, _GLYPH_PIN)
         for region, button in rects.buttons:
             glyph, on = button_glyph(row, region)
             painter.setPen(QColor(t.accent if on else t.muted))
-            painter.drawText(button, center, glyph)
+            _draw_glyph(painter, button, glyph)
         painter.setPen(QColor(t.muted))
-        painter.drawText(rects.menu, center, _GLYPH_MORE)
+        _draw_glyph(painter, rects.menu, _GLYPH_MORE)
         painter.setFont(option.font)
 
         if rects.meta is not None:
@@ -1017,7 +1018,7 @@ class CardDelegate(QStyledItemDelegate):
             glyph, on = button_glyph(row, region)
             ink = t.danger if region == REGION_DELETE else t.accent if on else t.text
             painter.setPen(QColor(ink))
-            painter.drawText(icon, Qt.AlignmentFlag.AlignCenter, glyph)
+            _draw_glyph(painter, icon, glyph)
         painter.setOpacity(1.0)
 
     def _paint_meta(
@@ -1260,6 +1261,14 @@ def card_tooltip(row: Row, region: str) -> str:
     return ""
 
 
+def _draw_glyph(painter: QPainter, rect: QRect, glyph: str) -> None:
+    """Draw one icon: from the Windows icon font, or (off Windows) as a drawing."""
+    if icons.USE_DRAWN:
+        icons.draw_glyph(painter, rect, glyph)
+    else:
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, glyph)
+
+
 def button_glyph(row: Row, region: str) -> tuple[str, bool]:
     """The icon for one card button, and whether it is drawn as "on" (accent)."""
     if region == REGION_REVEAL:
@@ -1390,7 +1399,7 @@ class SearchWindow(QWidget):
         # "..." menu had (search bar, filters, Clear all, Start with Windows, Quit).
         self.settings_button = QToolButton()
         self.settings_button.setFont(icon_font)
-        self.settings_button.setText(_GLYPH_SETTINGS)
+        self._set_glyph(self.settings_button, _GLYPH_SETTINGS)
         self.settings_button.setToolTip("Settings (Ctrl+,)")
         self.settings_button.setAccessibleName("Settings")
         self.settings_button.setEnabled(self.settings_panel is not None)
@@ -1433,7 +1442,7 @@ class SearchWindow(QWidget):
         self.search_clear = QToolButton(self.search)
         self.search_clear.setObjectName("searchClear")
         self.search_clear.setFont(icon_font)
-        self.search_clear.setText(_GLYPH_CLEAR)
+        self._set_glyph(self.search_clear, _GLYPH_CLEAR)
         self.search_clear.setToolTip("Clear search")
         self.search_clear.setAccessibleName("Clear search")
         self.search_clear.setCursor(Qt.CursorShape.ArrowCursor)
@@ -1643,7 +1652,7 @@ class SearchWindow(QWidget):
             cleared = True
         changed = open_ != self._drawer_open
         self._drawer_open = open_
-        self.handle.setText(_GLYPH_UP if open_ else _GLYPH_DOWN)
+        self._set_glyph(self.handle, _GLYPH_UP if open_ else _GLYPH_DOWN)
         label = "Hide search, filters and settings" if open_ else "Show search, filters and settings"
         self.handle.setToolTip(f"{label}. Drag to move the window.")
         self.handle.setAccessibleName(label)
@@ -1685,11 +1694,45 @@ class SearchWindow(QWidget):
         if text:
             self.search.insert(text)
 
+    def _set_glyph(self, button: QToolButton | QPushButton, glyph: str) -> None:
+        """Show an icon on a button: as font text on Windows, as a drawing elsewhere."""
+        if not icons.USE_DRAWN:
+            button.setText(glyph)
+            return
+        button.setProperty("glyph", glyph)
+        self._refresh_glyph(button)
+
+    def _refresh_glyph(self, button: QToolButton | QPushButton) -> None:
+        """(Re)draw a button's icon in the colours the style sheet gives that button."""
+        glyph = button.property("glyph")
+        if not glyph:
+            return
+        t = self._current_theme()
+        # Some buttons do not exist yet while the window is being built.
+        if button is getattr(self, "search_clear", None):
+            normal, hover = t.muted_strong, t.text
+        elif button is getattr(self, "handle", None):
+            normal, hover = t.muted, t.text
+        elif button is getattr(self, "pause_button", None) and button.property("active"):
+            normal = hover = t.banner_text
+        else:
+            normal = hover = t.text
+        button.setIcon(icons.icon(icons.NAME_FOR_GLYPH[glyph], QColor(normal), QColor(hover)))
+        button.setIconSize(QSize(16, 16))
+
+    def _refresh_glyphs(self) -> None:
+        if icons.USE_DRAWN:
+            for name in ("pause_button", "settings_button", "search_clear", "handle"):
+                button = getattr(self, name, None)
+                if button is not None:
+                    self._refresh_glyph(button)
+
     def apply_theme(self) -> None:
         """Use the light or dark colours that match Windows right now."""
         theme = self._current_theme()
         self.delegate.theme = theme
         self.setStyleSheet(themes.stylesheet(theme))
+        self._refresh_glyphs()
         self.fade_left.set_colour(theme.window)
         self.fade_right.set_colour(theme.window)
         self.list.viewport().update()
@@ -1933,7 +1976,7 @@ class SearchWindow(QWidget):
         self.pause_button.setProperty("active", paused)  # drawn highlighted while paused
         self.pause_button.style().unpolish(self.pause_button)
         self.pause_button.style().polish(self.pause_button)
-        self.pause_button.setText(_GLYPH_PLAY if paused else _GLYPH_PAUSE)
+        self._set_glyph(self.pause_button, _GLYPH_PLAY if paused else _GLYPH_PAUSE)
         pause_text = "Resume capture" if paused else "Pause capture"
         self.pause_button.setToolTip(f"{pause_text} (Ctrl+Shift+P)")
         self.pause_button.setAccessibleName(pause_text)
