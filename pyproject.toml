@@ -24,6 +24,10 @@ dependencies = [
     "winrt-Windows.Foundation==4!10.0.28000.2957",
     "winrt-Windows.Foundation.Collections==4!10.0.28000.2957",
     "winrt-Windows.Storage.Streams==4!10.0.28000.2957",
+    # AES-256-GCM for the macOS port, where there is no DPAPI (dpapi.py;
+    # owner's approval 2026-12-17). Installed everywhere so the encryption is
+    # tested on Windows too; the Windows app never imports it. No network use.
+    "cryptography==51.0.1",
 ]
 
 [project.optional-dependencies]
