@@ -11,6 +11,15 @@ Behaviour (decisions made here, to be confirmed by the owner):
 - A left click opens the window; the menu is on the right click.
 - If Windows has no notification area (rare), the app runs exactly as before.
 
+macOS (CLAUDE.md section 18; NOT TESTED ON A MAC): the same QSystemTrayIcon is
+the menu-bar item. template=True draws a one-colour icon and marks it as a
+mask, so macOS tints it for a light or dark menu bar. On macOS a click on the
+item opens its menu (the menu holds "Open Smart Clipboard"), so the left-click
+shortcut below does not apply there; the native menu also ignores the style
+sheet and the bold default entry. The Dock icon is hidden by the app's
+packaging (LSUIElement) or at start-up, not here. Whether start-up
+notifications show depends on the notification permission, unchecked.
+
 SECURITY REVIEW (owner): everything shown here is fixed wording. The tooltip,
 the menu and the one start-up message never contain clipboard content, item
 ids or window titles. No notification is ever sent about a copied item.
@@ -28,6 +37,9 @@ from smartclip.ui import theme as themes
 _log = logsafe.get_logger("tray")
 
 ICON_SIZES = (16, 20, 24, 32, 48, 64)
+# The menu bar is about 18 points tall; the larger sizes serve Retina screens.
+TEMPLATE_ICON_SIZES = (16, 18, 22, 32, 36, 44)
+_PAUSED_ALPHA = 0.5  # template icons show "paused" by being dimmer
 _RUNNING_FILL = themes.LIGHT.accent  # the app's purple
 _PAUSED_FILL = "#7a828c"  # grey: nothing is being captured
 
@@ -79,9 +91,45 @@ def draw_icon(size: int, paused: bool) -> QPixmap:
     return pixmap
 
 
-def make_icon(paused: bool) -> QIcon:
-    """The tray icon in every size Windows may ask for."""
+def draw_template_icon(size: int, paused: bool) -> QPixmap:
+    """A one-colour (black, with transparency) clipboard for the macOS menu bar.
+
+    macOS tints a template image to suit the menu bar, so only the shape and
+    its transparency matter. Running: the clipboard with two text lines cut
+    out. Paused: the same clipboard with two pause bars cut out, and dimmer.
+    """
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#000000"))
+    painter.drawRoundedRect(QRectF(size * 0.16, size * 0.16, size * 0.68, size * 0.78), size * 0.1, size * 0.1)
+    painter.drawRoundedRect(QRectF(size * 0.34, size * 0.04, size * 0.32, size * 0.2), size * 0.06, size * 0.06)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+    if paused:
+        for x in (0.34, 0.54):
+            painter.drawRoundedRect(QRectF(size * x, size * 0.40, size * 0.12, size * 0.34), 1, 1)
+    else:
+        for y in (0.42, 0.60):
+            painter.drawRoundedRect(QRectF(size * 0.30, size * y, size * 0.40, size * 0.07), 1, 1)
+    if paused:
+        # Dim the finished shape in one step; painting each part at half opacity
+        # would leave a darker band where the clip overlaps the board.
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+        painter.fillRect(pixmap.rect(), QColor(0, 0, 0, round(255 * _PAUSED_ALPHA)))
+    painter.end()
+    return pixmap
+
+
+def make_icon(paused: bool, template: bool = False) -> QIcon:
+    """The tray icon in every size the system may ask for."""
     icon = QIcon()
+    if template:
+        for size in TEMPLATE_ICON_SIZES:
+            icon.addPixmap(draw_template_icon(size, paused))
+        icon.setIsMask(True)
+        return icon
     for size in ICON_SIZES:
         icon.addPixmap(draw_icon(size, paused))
     return icon
@@ -98,6 +146,7 @@ class TrayIcon(QObject):
         quit_app: Callable[[], None],
         current_theme: Callable[[], themes.Theme] = themes.current_theme,
         available: Callable[[], bool] = QSystemTrayIcon.isSystemTrayAvailable,
+        template: bool = False,
     ) -> None:
         super().__init__()
         self._is_paused = is_paused
@@ -127,12 +176,12 @@ class TrayIcon(QObject):
         self.quit_action.triggered.connect(lambda _checked=False: self._quit_app())
         self.icon.activated.connect(self.on_activated)
         self.menu.aboutToShow.connect(self.sync)
-        self._icons = {False: make_icon(False), True: make_icon(True)}
+        self._icons = {False: make_icon(False, template), True: make_icon(True, template)}
         self.sync()
 
     @property
     def available(self) -> bool:
-        """True if Windows can show the icon."""
+        """True if the system can show the icon."""
         return self._available()
 
     def start(self) -> bool:
