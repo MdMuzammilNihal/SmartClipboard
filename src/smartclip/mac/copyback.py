@@ -19,6 +19,7 @@ if it happens that copy would wrongly look like ours), and that the marker
 types survive clearContents.
 """
 
+from smartclip import logsafe
 from smartclip.mac.pasteboard import CONCEALED_TYPE, TRANSIENT_TYPE, PasteboardWriteBackend
 
 # Marker types written on a sensitive copy-back, and the data put in them. Only
@@ -27,6 +28,8 @@ OPT_OUT_TYPE_NAMES = (CONCEALED_TYPE, TRANSIENT_TYPE)
 OPT_OUT_TYPE_DATA = b"1"
 
 _REMEMBERED_COUNTS = 64  # enough: the poller sees our write within a second
+
+_log = logsafe.get_logger("mac_copyback")
 
 
 class MacClipboardWriter:
@@ -39,6 +42,7 @@ class MacClipboardWriter:
         self._window: int | None = None
         self._start_count: int | None = None
         self._dirty = False
+        self._wrote = False
         self._own: list[int] = []
 
     # --- what the poller asks ---------------------------------------------
@@ -51,11 +55,16 @@ class MacClipboardWriter:
         self._window = window
         self._start_count = self._backend.change_count()
         self._dirty = False
+        self._wrote = False
         return True
 
     def close(self) -> None:
         if self._dirty and self._start_count is not None:
             end = self._backend.change_count()
+            # A plain clear moves the count once. More means another app copied
+            # between the check and the clear, and that copy was wiped.
+            if not self._wrote and end - self._start_count > 1:
+                logsafe.log_event(_log, "clear_raced_with_a_new_copy")
             self._own.extend(range(self._start_count + 1, end + 1))
             del self._own[:-_REMEMBERED_COUNTS]
         self._dirty = False
@@ -67,7 +76,7 @@ class MacClipboardWriter:
 
     def set_text(self, text: str) -> None:
         self._backend.set_string(text)
-        self._dirty = True
+        self._dirty = self._wrote = True
 
     def set_format_bytes(self, format_id: int, data: bytes) -> None:
         self._backend.set_data(self._names[format_id], data)

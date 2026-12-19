@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from smartclip import config, logsafe
+from smartclip.osapi import IS_MACOS
 from smartclip.sourceapp import exe_name
 
 _log = logsafe.get_logger("settings")
@@ -45,17 +46,22 @@ POSITION_CHOICES = ("pointer", "remembered")  # where the window opens
 COORDINATE_RANGE = (-100_000, 100_000)  # far beyond any real desktop; refuses nonsense
 # A plain Windows executable name: letters, digits, spaces and . _ - ( ) only.
 _EXE_PATTERN = re.compile(r"^[a-z0-9][a-z0-9 ._()\-]{0,62}\.exe$")
+# macOS: a bundle identifier with at least three parts, such as
+# "com.example.app" (mac/sourceapp.py).
+_BUNDLE_ID_PATTERN = re.compile(r"^(?=.{5,155}$)[a-z0-9-]+(\.[a-z0-9-]+){2,}$")
 
 
 def clean_app_name(raw: str) -> str | None:
-    """The lower-case executable name for `raw`, or None if it is not one.
+    """The lower-case executable name (or, on macOS, bundle id) for `raw`, else None.
 
     A full path is cut to its file name, so "C:\\Fake\\Tool.EXE" becomes
     "tool.exe". Names that do not end in ".exe" or hold odd characters are
     refused, so the list can only ever hold names the gate can match.
     """
     name = exe_name(raw)
-    if name is None or not _EXE_PATTERN.match(name):
+    if name is None or not (
+        _EXE_PATTERN.match(name) or (IS_MACOS and _BUNDLE_ID_PATTERN.match(name))
+    ):
         return None
     return name
 
