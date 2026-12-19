@@ -3,7 +3,8 @@
 Counterpart of autostart.AutostartSwitch. It writes one plist file in
 ~/Library/LaunchAgents and deletes exactly that file when switched off. No
 admin rights, nothing for other accounts. The plist runs this install's Python
-with "-m smartclip --background" (the app starts hidden).
+with "-m smartclip --background", or the packaged app with "--background"
+(it starts hidden).
 
 Not done here: telling launchd to load or unload it. A LaunchAgents file is
 loaded by macOS at the next login, which is what "start at login" needs.
@@ -28,10 +29,12 @@ def agents_folder() -> Path:
 
 def plist_bytes(python: str | None = None) -> bytes:
     """The LaunchAgent file's contents."""
+    # In the packaged app, sys.executable is the app itself: no "-m" to pass.
+    module = [] if getattr(sys, "frozen", False) else ["-m", "smartclip"]
     return plistlib.dumps(
         {
             "Label": LABEL,
-            "ProgramArguments": [python or sys.executable, "-m", "smartclip", BACKGROUND_FLAG],
+            "ProgramArguments": [python or sys.executable, *module, BACKGROUND_FLAG],
             "RunAtLoad": True,
             "KeepAlive": False,
         }

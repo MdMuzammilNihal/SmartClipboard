@@ -1,6 +1,8 @@
 """Fixes from the owner's first run on a Mac (2026-12-19). Fake data only."""
 
 import os
+import plistlib
+import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -9,6 +11,7 @@ from datetime import datetime, timezone  # noqa: E402
 from PySide6.QtGui import QFontInfo  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget  # noqa: E402
 
+from smartclip.mac import launchagent  # noqa: E402
 from smartclip.labels import Label, SecretState  # noqa: E402
 from smartclip.storage import ItemPayload, StoredItem  # noqa: E402
 from smartclip.ui import typeface  # noqa: E402
@@ -105,3 +108,12 @@ def test_with_accessibility_the_previous_app_is_brought_back() -> None:
     paster.remember()
     assert paster.paste(lambda: True)
     assert api.activated == [7] and paster.pending and api.asked == 0
+
+
+def test_start_at_login_runs_the_packaged_app_directly(monkeypatch) -> None:
+    def arguments() -> list[str]:
+        return plistlib.loads(launchagent.plist_bytes("/x/app"))["ProgramArguments"]
+
+    assert arguments() == ["/x/app", "-m", "smartclip", "--background"]
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert arguments() == ["/x/app", "--background"]

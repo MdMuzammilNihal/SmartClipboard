@@ -52,6 +52,12 @@ ui = [
 dev = [
     "pytest==9.2.0",
 ]
+# Only for building the double-click app (packaging/; owner's approval
+# 2026-12-19). A build tool: the app never imports it. Its bootloader starts
+# Python from the bundle and makes no network calls.
+package = [
+    "pyinstaller==6.22.3",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
