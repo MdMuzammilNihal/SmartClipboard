@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget  #
 from smartclip.labels import Label, SecretState  # noqa: E402
 from smartclip.storage import ItemPayload, StoredItem  # noqa: E402
 from smartclip.ui import typeface  # noqa: E402
+from smartclip.ui.paste import Paster  # noqa: E402
 from smartclip.ui.keys import shown, shown_global  # noqa: E402
 from smartclip.ui.view_model import matches  # noqa: E402
 from smartclip.ui.window import present_filters  # noqa: E402
@@ -58,3 +59,49 @@ def test_key_names_shown_on_each_system() -> None:
     assert shown("Alt+1 to Alt+9", is_macos=True) == "Option+1 to Option+9"
     assert shown_global("Ctrl+Alt+V", is_macos=True) == "Control+Option+V"
     assert shown("Ctrl+V", is_macos=False) == shown_global("Ctrl+V", is_macos=False) == "Ctrl+V"
+
+
+class _Api:
+    def __init__(self, granted: bool) -> None:
+        self.granted, self.asked, self.activated = granted, 0, []
+
+    def permission_granted(self) -> bool:
+        return self.granted
+
+    def request_permission(self) -> None:
+        self.asked += 1
+
+    def foreground_window(self) -> int:
+        return 7
+
+    def is_own_window(self, window: int) -> bool:
+        return False
+
+    def window_exists(self, window: int) -> bool:
+        return True
+
+    def set_foreground(self, window: int) -> None:
+        self.activated.append(window)
+
+    def sequence_number(self) -> int:
+        return 1
+
+
+def test_without_accessibility_an_item_is_copied_and_the_owner_told_once() -> None:
+    _qt = QApplication.instance() or QApplication([])
+    api, told, copies = _Api(granted=False), [], []
+    paster = Paster(api)
+    paster.on_no_permission = lambda: told.append(1)
+    paster.remember()
+    for _ in range(2):
+        assert paster.paste(lambda: copies.append(1) or True)
+    assert (len(copies), len(told), api.asked, api.activated, paster.pending) == (2, 2, 1, [], False)
+
+
+def test_with_accessibility_the_previous_app_is_brought_back() -> None:
+    _qt = QApplication.instance() or QApplication([])
+    api = _Api(granted=True)
+    paster = Paster(api)
+    paster.remember()
+    assert paster.paste(lambda: True)
+    assert api.activated == [7] and paster.pending and api.asked == 0

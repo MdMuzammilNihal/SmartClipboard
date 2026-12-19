@@ -134,6 +134,10 @@ class Paster(QObject):
         # Called when the item was copied but not pasted, so the owner can be
         # told to press Ctrl+V themselves (UI plan item 5). Set by the window.
         self.on_copy_only: Callable[[], None] | None = None
+        # Called instead when the system does not allow sending keys (macOS
+        # without Accessibility). Set by the window.
+        self.on_no_permission: Callable[[], None] | None = None
+        self._asked_permission = False
         self._timer = QTimer(self)
         self._timer.setInterval(STEP_MS)
         self._timer.timeout.connect(self.step)
@@ -153,6 +157,11 @@ class Paster(QObject):
         before = self._api.sequence_number()
         if not copy():
             return False
+        if not self._allowed():
+            logsafe.log_event(_log, "paste_skipped_no_permission")
+            if self.on_no_permission is not None:
+                self.on_no_permission()
+            return True
         target = self._target
         if target is None or not self._api.window_exists(target):
             logsafe.log_event(_log, "paste_skipped_no_target")
@@ -163,6 +172,19 @@ class Paster(QObject):
         self._pending = (target, before, self._now() + PASTE_TIMEOUT)
         self._timer.start()
         return True
+
+    def _allowed(self) -> bool:
+        """False only where the system must permit sending keys and has not.
+
+        The first time, the system is also asked to show its permission prompt.
+        """
+        granted = getattr(self._api, "permission_granted", None)  # macOS only
+        if granted is None or granted():
+            return True
+        if not self._asked_permission:
+            self._asked_permission = True
+            self._api.request_permission()
+        return False
 
     def step(self) -> None:
         """One check of the conditions; sends Ctrl+V once they all hold."""

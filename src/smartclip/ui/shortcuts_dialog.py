@@ -53,10 +53,10 @@ def shortcut_groups() -> list[tuple[str, list[tuple[str, str]]]]:
             "Choosing an item",
             [
                 ("Up / Down", "Move between items"),
-                ("Enter", "Copy the selected item" if IS_MACOS else "Paste the selected item"),
+                ("Enter", "Paste the selected item"),
                 (
                     shown(f"Alt+1 to Alt+{QUICK_PASTE_COUNT}"),
-                    "Copy the numbered item" if IS_MACOS else "Paste the numbered item",
+                    "Paste the numbered item",
                 ),
                 ("Esc", "Close the strip, clear the search, then close the window"),
             ],

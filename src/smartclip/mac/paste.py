@@ -1,4 +1,4 @@
-"""Pasting into the previous app on macOS. NOT TESTED ON A MAC.
+"""Pasting into the previous app on macOS (owner's go-ahead, 2026-12-19).
 
 MacPasteApi fits ui/paste.PasteApi, so the existing Paster (and its checks)
 work unchanged. The differences from Windows:
@@ -11,12 +11,16 @@ work unchanged. The differences from Windows:
 - The paste key is Command+V (the method keeps the name send_ctrl_v because
   Paster calls it by that name).
 - Sending keystrokes needs the Accessibility permission. Without it nothing
-  is pasted, silently; the item is still on the clipboard. permission_granted()
-  reports it so the app can say so.
+  is pasted; the item is still on the clipboard, the owner is told, and the
+  system prompt is requested once per run (first paste, never at start-up).
 - "Held modifier" reads the system's current key state, not this app's own.
 
-Every real call (AppKit, Quartz) is imported only when used and is unchecked
-until it runs on a Mac.
+SECURITY REVIEW (owner): run from source, macOS gives Accessibility to the
+program that started Python (for example Terminal), not to this app alone, so
+everything started from it may then control the Mac. A packaged app would
+narrow this. Command+V itself has not been checked on a real machine.
+
+Every real call (AppKit, Quartz) is imported only when used.
 """
 
 import os
@@ -36,6 +40,7 @@ class PasteBackend(Protocol):
     def modifier_down(self) -> bool: ...
     def post_command_v(self) -> None: ...
     def accessibility_granted(self) -> bool: ...
+    def request_accessibility(self) -> None: ...
 
 
 class MacPasteApi:
@@ -74,9 +79,12 @@ class MacPasteApi:
     def permission_granted(self) -> bool:
         return self._backend.accessibility_granted()
 
+    def request_permission(self) -> None:
+        self._backend.request_accessibility()
+
 
 class QuartzPasteBackend:
-    """The real calls through pyobjc. Untested: it needs a Mac and pyobjc."""
+    """The real calls through pyobjc."""
 
     def frontmost_pid(self) -> int | None:
         from AppKit import NSWorkspace  # type: ignore[import-not-found]
@@ -91,12 +99,16 @@ class QuartzPasteBackend:
 
     def activate(self, pid: int) -> None:
         from AppKit import (  # type: ignore[import-not-found]
+            NSApplication,
             NSApplicationActivateIgnoringOtherApps,
             NSRunningApplication,
         )
 
         app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
         if app is not None:
+            ours = NSApplication.sharedApplication()
+            if ours.respondsToSelector_("yieldActivationToApplication:"):  # macOS 14+
+                ours.yieldActivationToApplication_(app)
             app.activateWithOptions_(NSApplicationActivateIgnoringOtherApps)
 
     def change_count(self) -> int:
@@ -128,3 +140,12 @@ class QuartzPasteBackend:
         from ApplicationServices import AXIsProcessTrusted  # type: ignore[import-not-found]
 
         return bool(AXIsProcessTrusted())
+
+    def request_accessibility(self) -> None:
+        """Show the system's own prompt. Only the owner can grant it."""
+        from ApplicationServices import (  # type: ignore[import-not-found]
+            AXIsProcessTrustedWithOptions,
+            kAXTrustedCheckOptionPrompt,
+        )
+
+        AXIsProcessTrustedWithOptions({kAXTrustedCheckOptionPrompt: True})

@@ -6,7 +6,7 @@ the safety order is written once. The Windows choices are the calls main() made
 directly before (owner's approval to share start-up, 2026-12-19). Not yet run
 on Windows since that change.
 
-Not on macOS yet: pasting into the previous app.
+On macOS, pasting needs the Accessibility permission (mac/paste.py).
 
 Each helper is created on request and imports its system's libraries only
 then, so asking for Windows services on a Mac (or the reverse) is an error
@@ -179,6 +179,12 @@ def _macos() -> PlatformServices:
             CarbonHotkeys(),
         )
 
+    def paster() -> Any:
+        from smartclip.mac.paste import MacPasteApi, QuartzPasteBackend
+        from smartclip.ui.paste import Paster
+
+        return Paster(MacPasteApi(QuartzPasteBackend()))
+
     return PlatformServices(
         name="macos",
         instance_guard=guard,
@@ -188,7 +194,7 @@ def _macos() -> PlatformServices:
         sequence_number=sequence_number,
         capture_backend=capture_backend,
         history_cleaner=lambda _digest: None,  # macOS has no Win+V history
-        paster=lambda: None,  # choosing an item only copies it, for now
+        paster=paster,
         hotkeys=hotkeys,
         # A click on a macOS menu bar icon opens its menu, so it must not also
         # open the window.

@@ -186,6 +186,9 @@ EXPANDED_BODY_LINES = 12  # a long note after "Show more"
 UNDO_TEXT = "Undo"
 PAUSED_TEXT = "Paused: nothing is being saved"
 COPIED_TEXT = f"Copied. Press {shown('Ctrl+V')} to paste."
+PERMISSION_TEXT = (
+    f"Copied. Press {shown('Ctrl+V')}. To paste for you, allow Accessibility in System Settings."
+)
 CLEAR_TOOLTIP = "Delete the items shown (pinned items are kept)"
 REVEAL_HINT = "Click to reveal"
 HIDE_HINT = "Click to hide"
@@ -1358,6 +1361,7 @@ class SearchWindow(QWidget):
         self._paster = paster
         if paster is not None:
             paster.on_copy_only = self.show_copy_notice
+            paster.on_no_permission = self.show_permission_notice
         self._current_theme = current_theme
         self._filter: Filter | None = None
         self._chip_filters: list[Filter] = []
@@ -2197,12 +2201,8 @@ class SearchWindow(QWidget):
         menu = QMenu(self)
         sensitive = row.state is not SecretState.NORMAL
         if self._paster is not None:
-            # macOS cannot paste into the previous app yet, so offer one "Copy".
-            if IS_MACOS and self._paster is None:
-                menu.addAction("Copy", lambda: self.choose(row, paste=False))
-            else:
-                menu.addAction("Paste", lambda: self.choose(row, paste=True))
-                menu.addAction("Copy only", lambda: self.choose(row, paste=False))
+            menu.addAction("Paste", lambda: self.choose(row, paste=True))
+            menu.addAction("Copy only", lambda: self.choose(row, paste=False))
         else:
             menu.addAction("Copy", lambda: self.choose(row, paste=False))
         menu.addSeparator()
@@ -2349,11 +2349,18 @@ class SearchWindow(QWidget):
         self.choose(rows[number - 1], paste=True)
         return True
 
+    def show_permission_notice(self) -> None:
+        """macOS: copied, but the app may not send the paste keys yet."""
+        self._show_notice(PERMISSION_TEXT)
+
     def show_copy_notice(self) -> None:
         """Tell the owner the item is on the clipboard but was not pasted for them."""
+        self._show_notice(COPIED_TEXT)
+
+    def _show_notice(self, text: str) -> None:
         if self._notice is None:
             self._notice = Notice()
-        self._notice.show_text(COPIED_TEXT, self.styleSheet(), QCursor.pos())
+        self._notice.show_text(text, self.styleSheet(), QCursor.pos())
 
     def choose_selected(self) -> None:
         row = self.selected_row()

@@ -140,6 +140,9 @@ class FakePasteBackend:
     def app_running(self, pid):
         return pid in self.running
 
+    def request_accessibility(self):
+        self.prompted = True
+
     def activate(self, pid):
         self.activated.append(pid)
         if self.honour_focus:
@@ -247,7 +250,7 @@ def test_without_the_permission_nothing_is_sent(paster, backend) -> None:
     paster.remember()
     paster.paste(copy_back(backend))
     paster.step()
-    assert backend.sent == 0
+    assert backend.sent == 0 and backend.prompted and backend.activated == []
     assert MacPasteApi(backend, own_pid=OWN).permission_granted() is False
 
 
