@@ -39,8 +39,10 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone, tzinfo
 
 from smartclip import config, naming, retention
+from smartclip.osapi import IS_MACOS
 from smartclip.labels import Label, SecretState
 from smartclip.storage import StoredItem
+from smartclip.ui.keys import shown_global
 
 MASK = "•" * 8
 PREVIEW_CHARS = 120
@@ -188,7 +190,10 @@ def is_masked(item: StoredItem, reveals: RevealState, now: datetime) -> bool:
 def matches(item: StoredItem, query: str, active: Filter | None, masked: bool) -> bool:
     """Whether an item belongs in the results for this search and badge filter."""
     payload = item.payload
-    if isinstance(active, Label) and payload.label is not active:
+    # A clearly secret item is listed under "Secret" only, whatever its type was.
+    if isinstance(active, Label) and (
+        payload.label is not active or payload.secret_state is SecretState.SECRET
+    ):
         return False
     if isinstance(active, SecretState) and payload.secret_state is not active:
         return False
@@ -356,8 +361,8 @@ def empty_state(
     return EmptyState(
         EMPTY_NO_HISTORY,
         "Nothing copied yet",
-        f"Copy some text and it will show up here. Press {open_hotkey} to open "
-        "this window any time, or click the tray icon.",
+        f"Copy some text and it will show up here. Press {shown_global(open_hotkey)} to open "
+        f"this window any time, or click the {'menu bar' if IS_MACOS else 'tray'} icon.",
     )
 
 

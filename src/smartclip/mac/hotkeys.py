@@ -1,28 +1,22 @@
-"""Global hotkeys on macOS: parsing and the listener logic. NOT TESTED ON A MAC.
+"""Global hotkeys on macOS: parsing and the listener logic. Probed on a Mac 2026-12-19.
 
-What is written and tested here (with fakes): turning text such as
-"Ctrl+Alt+V" into macOS key codes and modifier flags, and a listener that
-registers each hotkey with a backend and runs its callback when pressed.
-
-What is NOT written: the real backend. It needs a Mac, and the choice has to
-be made there. Two ways are known; neither has been tried:
-
-- Carbon RegisterEventHotKey (through ctypes). Hears only the registered
-  combinations, like Windows' RegisterHotKey, and is believed to need no
-  permission prompt. This is the closer match to the Windows design.
-- A global key monitor (NSEvent or pynput). It sees every key press, which
-  the Windows design deliberately avoids, and needs the Input Monitoring or
-  Accessibility permission.
+Text such as "Ctrl+Alt+V" becomes macOS key codes and modifier flags, and a
+listener registers each hotkey with a backend and runs its callback when
+pressed. The real backend is Carbon RegisterEventHotKey through ctypes: it
+hears only the registered combinations, like Windows' RegisterHotKey, and on
+macOS 26.5 needed no Accessibility or Input Monitoring permission. A global
+key monitor was not used, since it would see every key press.
 
 Names: the same config strings work on both systems. Ctrl is Control, Alt is
 Option, Win (and Cmd) is Command, Shift is Shift. So "Ctrl+Alt+V" is
 Control+Option+V on a Mac. Whether those combinations clash with other Mac
 apps has not been checked.
 
-Callbacks must be quick and must not touch the UI or the database directly,
-exactly as on Windows (smartclip/hotkeys.py).
+Carbon delivers presses on the main thread, through Qt's event loop. Callbacks
+must be quick and must not raise.
 """
 
+import ctypes
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -166,3 +160,99 @@ class MacHotkeyListener:
                 logsafe.log_error(_log, "hotkey_callback_failed", error, hotkey_id=index)
 
         return run
+
+
+_HANDLER = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+
+
+class _EventType(ctypes.Structure):
+    _fields_ = [("event_class", ctypes.c_uint32), ("kind", ctypes.c_uint32)]
+
+
+class _HotKeyID(ctypes.Structure):
+    _fields_ = [("signature", ctypes.c_uint32), ("id", ctypes.c_uint32)]
+
+
+def _four_chars(text: str) -> int:
+    return int.from_bytes(text.encode("ascii"), "big")
+
+
+class CarbonHotkeys:
+    """HotkeyBackend through Carbon. Needs a Mac and a running application."""
+
+    def __init__(self) -> None:
+        carbon = ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon")
+        ref = ctypes.c_void_p
+        carbon.GetApplicationEventTarget.restype = ref
+        carbon.InstallEventHandler.argtypes = [
+            ref, _HANDLER, ctypes.c_ulong, ctypes.POINTER(_EventType), ref, ctypes.POINTER(ref),
+        ]
+        carbon.RegisterEventHotKey.argtypes = [
+            ctypes.c_uint32, ctypes.c_uint32, _HotKeyID, ref, ctypes.c_uint32,
+            ctypes.POINTER(ref),
+        ]
+        carbon.UnregisterEventHotKey.argtypes = [ref]
+        carbon.RemoveEventHandler.argtypes = [ref]
+        carbon.GetEventParameter.argtypes = [
+            ref, ctypes.c_uint32, ctypes.c_uint32, ref, ctypes.c_ulong, ref, ref,
+        ]
+        for function in (
+            carbon.InstallEventHandler,
+            carbon.RegisterEventHotKey,
+            carbon.GetEventParameter,
+        ):
+            function.restype = ctypes.c_int32
+        self._carbon = carbon
+        self._target = carbon.GetApplicationEventTarget()
+        self._callbacks: dict[int, Callable[[], None]] = {}
+        self._registered: list[ctypes.c_void_p] = []
+        self._handler_ref = ref()
+        self._handler = _HANDLER(self._on_press)  # kept alive while installed
+        pressed = _EventType(_four_chars("keyb"), 5)  # kEventHotKeyPressed
+        if carbon.InstallEventHandler(
+            self._target, self._handler, 1, ctypes.byref(pressed), None,
+            ctypes.byref(self._handler_ref),
+        ):
+            raise HotkeyError("the hotkey handler could not be installed")
+
+    def register(self, hotkey: MacHotkey, on_press: Callable[[], None]) -> bool:
+        number = len(self._callbacks) + 1
+        reference = ctypes.c_void_p()
+        status = self._carbon.RegisterEventHotKey(
+            hotkey.key_code,
+            hotkey.modifiers,
+            _HotKeyID(_four_chars("SClp"), number),
+            self._target,
+            0,
+            ctypes.byref(reference),
+        )
+        if status:
+            return False
+        self._callbacks[number] = on_press
+        self._registered.append(reference)
+        return True
+
+    def _on_press(self, _next: int, event: int, _data: int) -> int:
+        pressed = _HotKeyID()
+        status = self._carbon.GetEventParameter(
+            event,
+            _four_chars("----"),  # kEventParamDirectObject
+            _four_chars("hkid"),  # typeEventHotKeyID
+            None,
+            ctypes.sizeof(pressed),
+            None,
+            ctypes.byref(pressed),
+        )
+        callback = None if status else self._callbacks.get(pressed.id)
+        if callback is not None:
+            callback()
+        return 0
+
+    def close(self) -> None:
+        for reference in self._registered:
+            self._carbon.UnregisterEventHotKey(reference)
+        self._registered.clear()
+        self._callbacks.clear()
+        if self._handler_ref.value:
+            self._carbon.RemoveEventHandler(self._handler_ref)
+            self._handler_ref = ctypes.c_void_p()

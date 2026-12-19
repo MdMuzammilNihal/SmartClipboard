@@ -17,6 +17,7 @@ import logging
 from pathlib import Path
 
 from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtWidgets import QApplication
 
 from smartclip.osapi import IS_MACOS, IS_WINDOWS
 
@@ -93,3 +94,14 @@ def app_font(choice: str = "plex") -> QFont:
         font.setFamilies([FAMILY, *FALLBACK_FAMILIES])
     font.setPixelSize(BODY_PIXEL_SIZE)
     return font
+
+
+def set_app_font(app: QApplication, choice: str) -> None:
+    """Change the font of an app that is already showing windows.
+
+    Widgets covered by a stylesheet keep the old font after setFont() alone, so
+    each window's stylesheet is applied again (owner's report, 2026-12-19).
+    """
+    app.setFont(app_font(choice))
+    for window in app.topLevelWidgets():
+        window.setStyleSheet(window.styleSheet())

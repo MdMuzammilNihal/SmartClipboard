@@ -147,6 +147,7 @@ class TrayIcon(QObject):
         current_theme: Callable[[], themes.Theme] = themes.current_theme,
         available: Callable[[], bool] = QSystemTrayIcon.isSystemTrayAvailable,
         template: bool = False,
+        opens_on_click: bool = True,
     ) -> None:
         super().__init__()
         self._is_paused = is_paused
@@ -155,6 +156,8 @@ class TrayIcon(QObject):
         self._quit_app = quit_app
         self._current_theme = current_theme
         self._available = available
+        self._opens_on_click = opens_on_click
+        self._native_menu = template
 
         self.icon = QSystemTrayIcon(self)
         self.menu = QMenu()
@@ -206,6 +209,8 @@ class TrayIcon(QObject):
         self.icon.setIcon(self._icons[paused])
         self.icon.setToolTip(PAUSED_TIP if paused else RUNNING_TIP)
         self.pause_action.setText(RESUME_TEXT if paused else PAUSE_TEXT)
+        if self._native_menu:
+            return  # the macOS menu bar draws its own menu
         theme = self._current_theme()
         self.menu.setStyleSheet(
             f"""
@@ -221,7 +226,7 @@ class TrayIcon(QObject):
 
     def on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         """A left click opens the window. (A double click also sends a click first.)"""
-        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+        if self._opens_on_click and reason == QSystemTrayIcon.ActivationReason.Trigger:
             self._open_window()
 
     def show_hotkey_clash(self, names: list[str]) -> None:

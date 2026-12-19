@@ -20,6 +20,7 @@ from PySide6.QtGui import QFont, QFontMetrics  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu, QWidget  # noqa: E402
 
+from smartclip.ui.keys import shown, shown_global
 from smartclip.labels import Label, SecretState  # noqa: E402
 from smartclip.storage import ItemPayload, StoredItem  # noqa: E402
 from smartclip.ui import theme  # noqa: E402
@@ -1036,7 +1037,7 @@ def test_cards_have_a_spoken_description_without_secret_text(window: SearchWindo
 
 def test_icon_controls_have_names_and_tooltips(window: SearchWindow) -> None:
     assert window.settings_button.accessibleName() == "Settings"
-    assert "Ctrl+," in window.settings_button.toolTip()
+    assert shown("Ctrl+,") in window.settings_button.toolTip()
     assert window.pause_button.accessibleName() in ("Pause capture", "Resume capture")
     assert window.pause_button.toolTip().startswith(window.pause_button.accessibleName())
     assert window.handle.accessibleName() and window.search.accessibleName()
@@ -1090,11 +1091,13 @@ def test_shortcuts_list_covers_every_window_shortcut(window: SearchWindow) -> No
     for keys in window.shortcuts:
         if keys.startswith("Alt+"):
             continue  # the numbered ones are listed as a range
-        shown = {"Menu": "Menu key"}.get(keys, keys)
-        assert shown in listed, keys
+        name = {"Menu": "Menu key"}.get(keys, keys)
+        if keys in ("Menu", "Shift+F10"):
+            name = "Shift+F10 or Menu key"
+        assert shown(name) in listed, keys
     for hotkey in (config.HOTKEY_OPEN_WINDOW, config.HOTKEY_PAUSE, config.HOTKEY_MARK_SECRET, config.HOTKEY_FORCE_SAVE):
-        assert hotkey in listed
-    assert "Alt+1 to Alt+9" in listed and "Enter" in listed and "Esc" in listed
+        assert shown_global(hotkey) in listed
+    assert shown("Alt+1 to Alt+9") in listed and "Enter" in listed and "Esc" in listed
 
 
 def test_shortcuts_dialog_shows_names_and_closes_with_escape(qapp: QApplication) -> None:
@@ -1107,7 +1110,7 @@ def test_shortcuts_dialog_shows_names_and_closes_with_escape(qapp: QApplication)
     dialog = ShortcutsDialog(None, active_window=lambda: dialog)
     dialog.show()
     names = [label.accessibleName() for label in dialog.findChildren(QLabel) if label.accessibleName()]
-    assert any(name.startswith("Ctrl+P, ") for name in names)
+    assert any(name.startswith(f"{shown('Ctrl+P')}, ") for name in names)
     QTest.keyClick(dialog, _Qt.Key.Key_Escape)
     assert not dialog.isVisible()
 

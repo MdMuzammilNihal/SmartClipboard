@@ -86,6 +86,7 @@ from PySide6.QtCore import (
     Signal,
 )
 from PySide6.QtGui import (
+    QAction,
     QColor,
     QCursor,
     QFont,
@@ -101,6 +102,7 @@ from PySide6.QtGui import (
     QTextOption,
 )
 from PySide6.QtWidgets import (
+    QMenuBar,
     QAbstractItemView,
     QApplication,
     QButtonGroup,
@@ -130,6 +132,8 @@ from smartclip.labels import Label, SecretState
 from smartclip.storage import StoredItem
 from smartclip.ui import icons
 from smartclip.ui import theme as themes
+from smartclip.osapi import IS_MACOS
+from smartclip.ui.keys import shown, shown_global
 from smartclip.ui.confirm import ask_confirm
 from smartclip.ui.empty_view import EmptyView
 from smartclip.ui.geometry import fit_size, keep_on_screen, restore_position
@@ -181,7 +185,7 @@ MIN_ELIDED_WIDTH = 48  # the long part of a link or path never shrinks below thi
 EXPANDED_BODY_LINES = 12  # a long note after "Show more"
 UNDO_TEXT = "Undo"
 PAUSED_TEXT = "Paused: nothing is being saved"
-COPIED_TEXT = "Copied. Press Ctrl+V to paste."
+COPIED_TEXT = f"Copied. Press {shown('Ctrl+V')} to paste."
 CLEAR_TOOLTIP = "Delete the items shown (pinned items are kept)"
 REVEAL_HINT = "Click to reveal"
 HIDE_HINT = "Click to hide"
@@ -1292,7 +1296,13 @@ def button_glyph(row: Row, region: str) -> tuple[str, bool]:
 def present_filters(items: list[StoredItem]) -> list[Filter]:
     """The chips to offer: secret states, then content types, as found in `items`."""
     states = {item.payload.secret_state for item in items}
-    labels = {item.payload.label for item in items}
+    # A clearly secret item offers no type chip (its card shows only "Secret";
+    # owner's report, 2026-12-19).
+    labels = {
+        item.payload.label
+        for item in items
+        if item.payload.secret_state is not SecretState.SECRET
+    }
     found: list[Filter] = [state for state in STATE_BADGES if state in states]
     # No chip for the "possible secret" type: every such item has a Secret or
     # Review? state, and those chips already list them (owner's report, 2026-11-26).
@@ -1371,6 +1381,10 @@ class SearchWindow(QWidget):
         self._window_dragged = False
 
         self.setWindowTitle("Smart Clipboard")
+        # macOS hides tool windows of an app that is not in front.
+        self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
+        if QGuiApplication.platformName() == "cocoa":
+            QGuiApplication.instance().applicationStateChanged.connect(self.hide_if_app_left)
         self.setWindowFlags(
             Qt.WindowType.Tool
             | Qt.WindowType.FramelessWindowHint
@@ -1400,7 +1414,7 @@ class SearchWindow(QWidget):
         self.settings_button = QToolButton()
         self.settings_button.setFont(icon_font)
         self._set_glyph(self.settings_button, _GLYPH_SETTINGS)
-        self.settings_button.setToolTip("Settings (Ctrl+,)")
+        self.settings_button.setToolTip(f"Settings ({shown('Ctrl+,')})")
         self.settings_button.setAccessibleName("Settings")
         self.settings_button.setEnabled(self.settings_panel is not None)
         self.settings_button.clicked.connect(self.toggle_settings)
@@ -1580,6 +1594,8 @@ class SearchWindow(QWidget):
             ("Menu", self.open_menu_for_selected),
         ):
             self.shortcuts[keys] = QShortcut(QKeySequence(keys), self, activated=action)
+        if QGuiApplication.platformName() == "cocoa":
+            self._add_mac_settings_item()
         # Alt, not bare digits, so typing numbers in the search box still works.
         for number in range(1, QUICK_PASTE_COUNT + 1):
             keys = f"Alt+{number}"
@@ -1617,6 +1633,7 @@ class SearchWindow(QWidget):
         self.place_on_open()
         self.show()
         self.raise_()
+        _activate_app()
         self.activateWindow()
         self.focus_keys()
 
@@ -1886,6 +1903,27 @@ class SearchWindow(QWidget):
         if self.isVisible() and self._active_window() is None and QApplication.activePopupWidget() is None:
             self.hide()
 
+    def _add_mac_settings_item(self) -> None:
+        """Make Cmd+, work on macOS.
+
+        The app menu has its own "Settings…" item on Cmd+, which takes the key
+        before any window shortcut sees it (owner's report, 2026-12-19).
+        """
+        self._mac_menu_bar = QMenuBar()  # no parent: the app's menu bar
+        action = self._mac_menu_bar.addMenu("Smart Clipboard").addAction("Settings…")
+        action.setMenuRole(QAction.MenuRole.PreferencesRole)
+        action.setShortcut(QKeySequence("Ctrl+,"))
+        action.triggered.connect(lambda _checked=False: self.isVisible() and self.toggle_settings())
+
+    def hide_if_app_left(self, state: Qt.ApplicationState) -> None:
+        """macOS: another app came to the front.
+
+        Qt still reports this tool window as active then, so changeEvent never
+        fires for it (owner's report, 2026-12-19).
+        """
+        if state != Qt.ApplicationState.ApplicationActive and self.isVisible():
+            self.hide()
+
     def closeEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt name)
         # Closing only hides; the app keeps running. Quit stops it.
         event.ignore()
@@ -1978,7 +2016,7 @@ class SearchWindow(QWidget):
         self.pause_button.style().polish(self.pause_button)
         self._set_glyph(self.pause_button, _GLYPH_PLAY if paused else _GLYPH_PAUSE)
         pause_text = "Resume capture" if paused else "Pause capture"
-        self.pause_button.setToolTip(f"{pause_text} (Ctrl+Shift+P)")
+        self.pause_button.setToolTip(f"{pause_text} ({shown('Ctrl+Shift+P')})")
         self.pause_button.setAccessibleName(pause_text)
         self.status_label.setVisible(bool(self.status_label.text()))
         clearable = bool(self.clearable_rows())
@@ -2159,8 +2197,12 @@ class SearchWindow(QWidget):
         menu = QMenu(self)
         sensitive = row.state is not SecretState.NORMAL
         if self._paster is not None:
-            menu.addAction("Paste", lambda: self.choose(row, paste=True))
-            menu.addAction("Copy only", lambda: self.choose(row, paste=False))
+            # macOS cannot paste into the previous app yet, so offer one "Copy".
+            if IS_MACOS and self._paster is None:
+                menu.addAction("Copy", lambda: self.choose(row, paste=False))
+            else:
+                menu.addAction("Paste", lambda: self.choose(row, paste=True))
+                menu.addAction("Copy only", lambda: self.choose(row, paste=False))
         else:
             menu.addAction("Copy", lambda: self.choose(row, paste=False))
         menu.addSeparator()
@@ -2538,6 +2580,18 @@ class SearchWindow(QWidget):
                     self.hide()
                 return True
         return super().eventFilter(watched, event)
+
+
+def _activate_app() -> None:
+    """On macOS, bring this app forward: a hotkey press alone does not."""
+    if QGuiApplication.platformName() != "cocoa":
+        return
+    try:
+        from AppKit import NSApp  # type: ignore[import-not-found]
+
+        NSApp.activateIgnoringOtherApps_(True)
+    except Exception:  # noqa: BLE001 - the window still opens, maybe behind
+        pass
 
 
 def _round_corners(window: QWidget) -> None:

@@ -102,6 +102,9 @@ class SettingsPanel(QWidget):
         self.position_box = QComboBox()
         for key in settings_module.POSITION_CHOICES:
             self.position_box.addItem(POSITION_LABELS[key], key)
+        for box in (self.font_box, self.position_box):
+            # Wide enough that the drop-down list does not cut its longest entry.
+            box.view().setMinimumWidth(box.sizeHint().width() + 24)
 
         # --- Privacy ---
         self.normal_days = QSpinBox()

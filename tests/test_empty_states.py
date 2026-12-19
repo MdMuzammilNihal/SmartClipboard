@@ -14,6 +14,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from smartclip.osapi import IS_MACOS
+from smartclip.ui.keys import shown_global
 from smartclip.labels import Label, SecretState  # noqa: E402
 from smartclip.storage import ItemPayload, StoredItem  # noqa: E402
 from smartclip.ui import theme  # noqa: E402
@@ -50,7 +52,8 @@ def _secret(item_id: int = 2, state: SecretState = SecretState.SECRET) -> Stored
 def test_first_run_names_the_hotkey_and_the_tray() -> None:
     state = empty_state([], "", None, paused=False, open_hotkey="Ctrl+Alt+V")
     assert state.kind == EMPTY_NO_HISTORY and not state.actions
-    assert "Ctrl+Alt+V" in state.body and "tray" in state.body
+    assert shown_global("Ctrl+Alt+V") in state.body
+    assert ("menu bar" if IS_MACOS else "tray") in state.body
 
 
 def test_paused_offers_resume() -> None:

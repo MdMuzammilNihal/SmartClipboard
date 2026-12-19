@@ -77,7 +77,17 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Protocol
 
-from smartclip import classify, config, logsafe, naming, overrides, retention, secret_rules
+from smartclip import (
+    classify,
+    config,
+    dpapi,
+    logsafe,
+    naming,
+    overrides,
+    platform_services,
+    retention,
+    secret_rules,
+)
 from smartclip.datalog import LabeledLog, RecordEvent
 from smartclip.dedupe import DedupeKey, DedupeKeyError
 from smartclip.gate import Gate, PauseSwitch
@@ -404,27 +414,30 @@ class AppBackend:
         self._on_quit()
 
 
-def main() -> int:
+def encryption_error_message(error: Exception) -> str:
+    """What the owner sees when the encryption key cannot be set up (macOS)."""
+    return (
+        "Smart Clipboard cannot get its encryption key, so it will not start. "
+        f"Nothing was changed.\n\n{error}"
+    )
+
+
+def main(services: platform_services.PlatformServices | None = None) -> int:
     """Run the app until Quit is pressed. Returns the process exit code."""
-    # Qt and the Windows-only modules are imported here so the rest of this
-    # file (build_payload, AppBackend) can be tested without them.
-    import win32api
-    import win32clipboard
-    import win32event
-    import winerror
+    services = services or platform_services.current()
+    # Qt is imported here so the rest of this file (build_payload, AppBackend)
+    # can be tested without it.
     from PySide6.QtCore import QObject, QTimer, Signal
     from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
-    from smartclip.autostart import BACKGROUND_FLAG, AutostartSwitch, ShortcutSwitch
-    from smartclip.hotkeys import HotkeyError, HotkeyListener, parse_hotkey
-    from smartclip.listener import ClipboardListener, ListenerError
+    from smartclip.autostart import BACKGROUND_FLAG
+    from smartclip.hotkeys import HotkeyError
+    from smartclip.listener import ListenerError
     from smartclip.storage import Store
     from smartclip.ui import capture_guard, typeface
-    from smartclip.ui.paste import Paster
     from smartclip.ui.settings_dialog import SettingsPanel
     from smartclip.ui.tray import TrayIcon
     from smartclip.ui.window import SearchWindow
-    from smartclip.winhistory import HistoryCleaner
 
     logsafe.setup_logging(config.log_dir())
     logsafe.install_crash_handlers()
@@ -436,21 +449,35 @@ def main() -> int:
         # Installed first, so every window this app shows is covered: the
         # search window, its tooltips, menus, and dialogs, and the start-up
         # messages below.
-        guard = capture_guard.CaptureGuard(qt_app)
+        guard = capture_guard.CaptureGuard(qt_app, backend=services.capture_backend())
         qt_app.installEventFilter(guard)
 
-    # Held until the process ends; Windows releases it if the app crashes.
-    instance_lock = win32event.CreateMutex(None, False, config.SINGLE_INSTANCE_NAME)
-    if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
+    # Held until the process ends; the system releases it if the app crashes.
+    instance_lock = services.instance_guard(config.app_data_dir())
+    if not instance_lock.acquire():
         logsafe.log_event(_log, "already_running")
-        QMessageBox.information(None, "Smart Clipboard", ALREADY_RUNNING_MESSAGE)
+        QMessageBox.information(
+            None,
+            "Smart Clipboard",
+            services.already_running_message or ALREADY_RUNNING_MESSAGE,
+        )
+        return 1
+
+    # Before the database is opened: a missing key must be noticed while the
+    # files that need it can still be told apart from a first run.
+    try:
+        services.setup_encryption([config.database_path(), config.dedupe_key_path()])
+    except (dpapi.DpapiError, OSError) as error:
+        logsafe.log_error(_log, "encryption_setup_failed", error)
+        QMessageBox.critical(None, "Smart Clipboard", encryption_error_message(error))
         return 1
 
     store = Store(config.database_path())
     try:
         key = DedupeKey.load_or_create(config.dedupe_key_path())
     except DedupeKeyError:
-        QMessageBox.critical(None, "Smart Clipboard", key_error_message(config.dedupe_key_path()))
+        message = services.key_error_message or key_error_message
+        QMessageBox.critical(None, "Smart Clipboard", message(config.dedupe_key_path()))
         store.close()
         return 1
     settings_store = JsonSettings(config.settings_path())
@@ -464,7 +491,7 @@ def main() -> int:
     events: "queue.Queue[ClipboardEvent]" = queue.Queue()
     pause = PauseSwitch(paused=settings.pause_on_start)
     gate = Gate(pause=pause, excluded_apps=settings.excluded_apps)
-    listener = ClipboardListener(events, gate=gate)
+    listener = services.listener(events, gate)
     try:
         listener.start()
     except ListenerError:
@@ -472,13 +499,15 @@ def main() -> int:
         store.close()
         return 1
 
-    cleaner = HistoryCleaner(key.digest) if config.REMOVE_SECRETS_FROM_WIN_HISTORY else None
+    cleaner = (
+        services.history_cleaner(key.digest) if config.REMOVE_SECRETS_FROM_WIN_HISTORY else None
+    )
     labeled_log = LabeledLog(config.labeled_log_path()) if config.LABELED_LOG_ENABLED else None
     backend = AppBackend(
         history,
         listener,
         pause,
-        sequence_number=win32clipboard.GetClipboardSequenceNumber,
+        sequence_number=services.sequence_number(),
         on_quit=qt_app.quit,
         win_history=cleaner,
         labeled_log=labeled_log,
@@ -486,13 +515,13 @@ def main() -> int:
     backend.cleanup()
 
     def set_font(choice: str) -> None:
-        qt_app.setFont(typeface.app_font(choice))
+        typeface.set_app_font(qt_app, choice)
 
     def on_settings_changed(changed: Settings) -> None:
         apply_settings(changed, history, gate, set_font)
         window.refresh()
 
-    switches = [AutostartSwitch(), ShortcutSwitch()]
+    switches = services.autostart_switches()
 
     def make_panel(parent: QWidget) -> SettingsPanel:
         return SettingsPanel(
@@ -505,7 +534,7 @@ def main() -> int:
 
     window = SearchWindow(
         backend,
-        paster=Paster() if config.PASTE_ON_CHOOSE else None,
+        paster=services.paster() if config.PASTE_ON_CHOOSE else None,
         start_open=False,  # the top bar starts folded (owner's decision 2026-11-25)
         settings_panel_factory=make_panel,
     )
@@ -527,13 +556,13 @@ def main() -> int:
 
     bridge.mark_secret.connect(on_mark_secret)
 
-    hotkeys = HotkeyListener(
+    hotkeys = services.hotkeys(
         {
-            "open_window": (parse_hotkey(config.HOTKEY_OPEN_WINDOW), bridge.open_window.emit),
-            "pause": (parse_hotkey(config.HOTKEY_PAUSE), bridge.toggle_pause.emit),
-            "mark_secret": (parse_hotkey(config.HOTKEY_MARK_SECRET), bridge.mark_secret.emit),
+            "open_window": (config.HOTKEY_OPEN_WINDOW, bridge.open_window.emit),
+            "pause": (config.HOTKEY_PAUSE, bridge.toggle_pause.emit),
+            "mark_secret": (config.HOTKEY_MARK_SECRET, bridge.mark_secret.emit),
             # Safe from the hotkey thread: it only posts to the listener.
-            "force_save": (parse_hotkey(config.HOTKEY_FORCE_SAVE), listener.request_force_save),
+            "force_save": (config.HOTKEY_FORCE_SAVE, listener.request_force_save),
         }
     )
     try:
@@ -550,6 +579,7 @@ def main() -> int:
         open_window=window.show_and_focus,
         toggle_pause=window.toggle_pause,
         quit_app=backend.quit,
+        **services.tray_options,
     )
     window.pause_changed.connect(tray.sync)
     tray_shown = tray.start()
@@ -599,4 +629,4 @@ def main() -> int:
             labeled_log.close()
         store.close()
         logsafe.log_event(_log, "app_stopped")
-        del instance_lock
+        instance_lock.release()

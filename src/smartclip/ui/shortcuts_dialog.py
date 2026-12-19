@@ -28,8 +28,10 @@ from PySide6.QtWidgets import (
 )
 
 from smartclip import config
+from smartclip.osapi import IS_MACOS
 from smartclip.ui import theme as themes
 from smartclip.ui.geometry import centre_over, fit_size
+from smartclip.ui.keys import shown, shown_global
 from smartclip.ui.view_model import QUICK_PASTE_COUNT
 
 SHORTCUTS_SIZE = QSize(360, 480)  # logical pixels; shortened on a short screen
@@ -39,40 +41,43 @@ def shortcut_groups() -> list[tuple[str, list[tuple[str, str]]]]:
     """Every shortcut as (group title, [(keys, what it does)]). Keep in step with window.py."""
     return [
         (
-            "Anywhere in Windows",
+            "Anywhere on your Mac" if IS_MACOS else "Anywhere in Windows",
             [
-                (config.HOTKEY_OPEN_WINDOW, "Open the clipboard window"),
-                (config.HOTKEY_PAUSE, "Pause or resume capture"),
-                (config.HOTKEY_MARK_SECRET, "Mark the last copied item as secret"),
-                (config.HOTKEY_FORCE_SAVE, "Save what is on the clipboard now"),
+                (shown_global(config.HOTKEY_OPEN_WINDOW), "Open the clipboard window"),
+                (shown_global(config.HOTKEY_PAUSE), "Pause or resume capture"),
+                (shown_global(config.HOTKEY_MARK_SECRET), "Mark the last copied item as secret"),
+                (shown_global(config.HOTKEY_FORCE_SAVE), "Save what is on the clipboard now"),
             ],
         ),
         (
             "Choosing an item",
             [
                 ("Up / Down", "Move between items"),
-                ("Enter", "Paste the selected item"),
-                (f"Alt+1 to Alt+{QUICK_PASTE_COUNT}", "Paste the numbered item"),
+                ("Enter", "Copy the selected item" if IS_MACOS else "Paste the selected item"),
+                (
+                    shown(f"Alt+1 to Alt+{QUICK_PASTE_COUNT}"),
+                    "Copy the numbered item" if IS_MACOS else "Paste the numbered item",
+                ),
                 ("Esc", "Close the strip, clear the search, then close the window"),
             ],
         ),
         (
             "Actions on the selected item",
             [
-                ("Ctrl+E", 'Open or close the "..." actions'),
-                ("Ctrl+P", "Pin or unpin"),
-                ("Ctrl+R", "Reveal or hide a secret"),
-                ("Shift+Del", "Delete (Undo shows for 5 seconds)"),
-                ("Shift+F10 or Menu key", "Open the item's menu"),
+                (shown("Ctrl+E"), 'Open or close the "..." actions'),
+                (shown("Ctrl+P"), "Pin or unpin"),
+                (shown("Ctrl+R"), "Reveal or hide a secret"),
+                (shown("Shift+Del"), "Delete (Undo shows for 5 seconds)"),
+                (shown("Shift+F10 or Menu key"), "Open the item's menu"),
             ],
         ),
         (
             "In the window",
             [
-                ("Ctrl+F", "Search (opens the top bar)"),
-                ("Ctrl+D", "Open or fold the top bar"),
-                ("Ctrl+Shift+P", "Pause or resume capture"),
-                ("Ctrl+,", "Open or close the settings"),
+                (shown("Ctrl+F"), "Search (opens the top bar)"),
+                (shown("Ctrl+D"), "Open or fold the top bar"),
+                (shown("Ctrl+Shift+P"), "Pause or resume capture"),
+                (shown("Ctrl+,"), "Open or close the settings"),
             ],
         ),
     ]
