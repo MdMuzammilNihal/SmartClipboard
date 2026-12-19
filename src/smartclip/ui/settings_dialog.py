@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
 
 from smartclip import settings as settings_module
 from smartclip.settings import Settings, SettingsStore
-from smartclip.ui import typeface
+from smartclip.ui import dropdown, typeface
 from smartclip.ui.geometry import fit_size
 
 # Same size as the main window (window.WINDOW_SIZE; a test keeps them equal).
@@ -95,14 +95,15 @@ class SettingsPanel(QWidget):
         self.quit_button = QPushButton("Quit Smart Clipboard")
 
         # --- Appearance ---
-        self.font_box = QComboBox()
+        self.font_box = dropdown.DropDown()
         for key in settings_module.FONT_CHOICES:
             self.font_box.addItem(FONT_LABELS[key], key)
 
-        self.position_box = QComboBox()
+        self.position_box = dropdown.DropDown()
         for key in settings_module.POSITION_CHOICES:
             self.position_box.addItem(POSITION_LABELS[key], key)
         for box in (self.font_box, self.position_box):
+            dropdown.style(box)
             # Wide enough that the drop-down list does not cut its longest entry.
             box.view().setMinimumWidth(box.sizeHint().width() + 24)
 

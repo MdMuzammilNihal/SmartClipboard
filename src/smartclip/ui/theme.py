@@ -16,6 +16,8 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
 
+from smartclip.osapi import IS_MACOS
+
 
 @dataclass(frozen=True)
 class Theme:
@@ -145,6 +147,26 @@ def check_icon(theme: Theme) -> str:
     """The tick mark picture for this theme, as a style-sheet url (forward slashes)."""
     name = "check-dark.svg" if theme.name == "dark" else "check-light.svg"
     return (ICON_DIR / name).as_posix()
+
+
+def mac_dropdown_rules(theme: Theme) -> str:
+    """Extra rules for ui.dropdown: a chevron, and a rounded list with roomy rows."""
+    t = theme
+    name = "dark" if theme.name == "dark" else "light"
+    chevron = (ICON_DIR / f"chevron-{name}.svg").as_posix()
+    return f"""
+        QComboBox {{ combobox-popup: 0; padding-left: 12px; }}
+        QComboBox:hover {{ border-color: {t.accent}; }}
+        QComboBox::drop-down {{ border: none; width: 28px; }}
+        QComboBox::down-arrow {{ image: url("{chevron}"); width: 14px; height: 14px; }}
+        QComboBoxPrivateContainer {{ background: transparent; border: none; }}
+        QComboBox QAbstractItemView {{
+            background: {t.card}; border: 1px solid {t.border};
+            border-radius: {BUTTON_RADIUS}px; padding: 4px; outline: 0;
+        }}
+        QComboBox QAbstractItemView::item {{ min-height: 30px; padding: 0px 10px; border-radius: 7px; }}
+        QComboBox QAbstractItemView::item:selected {{ background: {t.card_selected}; color: {t.text}; }}
+    """
 
 
 def stylesheet(theme: Theme) -> str:
@@ -287,4 +309,4 @@ def stylesheet(theme: Theme) -> str:
         QMenu::item:selected {{ background: {t.card_selected}; }}
         QMenu::item:disabled {{ color: {t.muted}; }}
         QMenu::separator {{ height: 1px; background: {t.border}; margin: 4px 6px; }}
-    """
+    """ + (mac_dropdown_rules(t) if IS_MACOS else "")

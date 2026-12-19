@@ -8,15 +8,17 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from datetime import datetime, timezone  # noqa: E402
 
+from PySide6.QtCore import QPoint  # noqa: E402
 from PySide6.QtGui import QFontInfo  # noqa: E402
-from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QComboBox, QPushButton, QVBoxLayout, QWidget  # noqa: E402
 
 from smartclip.mac import launchagent  # noqa: E402
 from smartclip.labels import Label, SecretState  # noqa: E402
 from smartclip.storage import ItemPayload, StoredItem  # noqa: E402
-from smartclip.ui import typeface  # noqa: E402
+from smartclip.ui import dropdown, typeface  # noqa: E402
 from smartclip.ui.paste import Paster  # noqa: E402
 from smartclip.ui.keys import shown, shown_global  # noqa: E402
+from smartclip.ui.theme import ICON_DIR, LIGHT, mac_dropdown_rules  # noqa: E402
 from smartclip.ui.view_model import matches  # noqa: E402
 from smartclip.ui.window import present_filters  # noqa: E402
 
@@ -117,3 +119,32 @@ def test_start_at_login_runs_the_packaged_app_directly(monkeypatch) -> None:
     assert arguments() == ["/x/app", "-m", "smartclip", "--background"]
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     assert arguments() == ["/x/app", "--background"]
+
+
+def test_dropdowns_are_restyled_on_macos_only() -> None:
+    _qt = QApplication.instance() or QApplication([])
+    box = QComboBox()
+    box.addItem("fake")
+    dropdown.style(box, is_macos=False)
+    untouched = box.view()
+    dropdown.style(box, is_macos=True)
+    assert box.view() is not untouched and box.currentText() == "fake"
+    assert "chevron-light.svg" in mac_dropdown_rules(LIGHT)
+    assert all((ICON_DIR / f"chevron-{name}.svg").is_file() for name in ("light", "dark"))
+
+
+def test_the_dropdown_list_opens_under_its_field() -> None:
+    qt = QApplication.instance() or QApplication([])
+    box = dropdown.DropDown(is_macos=True)
+    box.addItems(["fake one", "fake two"])
+    box.setCurrentIndex(1)
+    box.move(100, 100)
+    box.show()
+    box.showPopup()
+    qt.processEvents()
+    try:
+        below = box.mapToGlobal(QPoint(0, box.height())).y()
+        assert box.view().window().geometry().top() >= below
+    finally:
+        box.hidePopup()
+        box.close()
